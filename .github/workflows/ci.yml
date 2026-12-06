@@ -1,0 +1,39 @@
+# The same gate as a local pre-merge check: format, lints (warnings are errors), docs, tests.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Docs
+        shell: bash
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Without optional backends
+        run: cargo check -p ronin-cli --no-default-features --locked
+      - name: Install scripts parse
+        if: runner.os != 'Windows'
+        run: sh -n install.sh && bash -n scripts/package.sh

@@ -1,0 +1,59 @@
+[package]
+name = "ronin-cli"
+description = "The `ronin` binary: pull tasks, run modes, review drafts, serve the API, open the TUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "ronin"
+
+[[bin]]
+name = "ronin"
+path = "src/main.rs"
+
+[features]
+default = ["qdrant", "mongo", "otel"]
+qdrant = ["ronin-memory/qdrant"]
+mongo = ["ronin-memory/mongo"]
+# OpenTelemetry trace export over OTLP/HTTP. Off at runtime until an endpoint is configured.
+otel = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:tracing-opentelemetry"]
+
+[dependencies]
+ronin-api.workspace = true
+ronin-comm.workspace = true
+ronin-core.workspace = true
+ronin-agents.workspace = true
+ronin-llm.workspace = true
+ronin-mcp.workspace = true
+ronin-memory = { workspace = true, default-features = false }
+ronin-modes.workspace = true
+ronin-scheduler.workspace = true
+ronin-scm.workspace = true
+ronin-trackers.workspace = true
+ronin-tui.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+rpassword = "7"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "0.9"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "registry"] }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"], optional = true }
+tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native"] }
+
+[lints]
+workspace = true

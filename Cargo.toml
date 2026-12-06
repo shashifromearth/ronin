@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ronin-agents",
+    "crates/ronin-api",
+    "crates/ronin-cli",
+    "crates/ronin-comm",
+    "crates/ronin-core",
+    "crates/ronin-http",
+    "crates/ronin-llm",
+    "crates/ronin-mcp",
+    "crates/ronin-memory",
+    "crates/ronin-trackers",
+    "crates/ronin-modes",
+    "crates/ronin-scheduler",
+    "crates/ronin-scm",
+    "crates/ronin-tui",
+    "examples",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+ronin-agents = { path = "crates/ronin-agents" }
+ronin-api = { path = "crates/ronin-api" }
+ronin-comm = { path = "crates/ronin-comm" }
+ronin-core = { path = "crates/ronin-core" }
+ronin-http = { path = "crates/ronin-http" }
+ronin-llm = { path = "crates/ronin-llm" }
+ronin-mcp = { path = "crates/ronin-mcp" }
+ronin-memory = { path = "crates/ronin-memory" }
+ronin-modes = { path = "crates/ronin-modes" }
+ronin-scheduler = { path = "crates/ronin-scheduler" }
+ronin-scm = { path = "crates/ronin-scm" }
+ronin-tui = { path = "crates/ronin-tui" }
+ronin-trackers = { path = "crates/ronin-trackers" }
+
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+mongodb = "3"
+qdrant-client = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+hex = "0.4"
+regex = "1"
+reqwest = { version = "0.13", features = ["json", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v7", "serde"] }
+wiremock = "0.6"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

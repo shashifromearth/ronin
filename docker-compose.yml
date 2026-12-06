@@ -1,0 +1,42 @@
+# Optional backing services for a team-sized Ronin. A single machine needs none of this:
+# the default `local` store and memory backends keep everything in .ronin/.
+#
+#   docker compose up -d
+#   # config.toml:  [store] backend = "mongo"   [memory] backend = "qdrant"
+#   ronin secrets set mongo_uri   # mongodb://ronin:<password>@127.0.0.1:27017/?authSource=admin
+#
+# Both services listen on 127.0.0.1 only. Set the passwords in .env (see .env.example).
+
+name: ronin
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ronin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    ports:
+      - "127.0.0.1:6333:6333"   # REST + web UI
+      - "127.0.0.1:6334:6334"   # gRPC (what Ronin uses)
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+volumes:
+  mongo-data:
+  qdrant-data:

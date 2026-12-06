@@ -1,0 +1,214 @@
+# Ronin configuration. Secrets never go here: store them with `ronin secrets set <name>`
+# (OS keyring) or as RONIN_<NAME> environment variables / a .env file next to this one.
+# Relative paths are relative to this file.
+
+[ronin]
+data_dir = ".ronin"          # local state, memory and worktrees
+# actor = "alice"            # your name on approvals (default: OS user)
+# github_cli_login = true    # github_token from your GitHub CLI sign-in (gh auth token) if not set
+
+[send]
+# draft_only (default): nothing leaves without a human approval.
+# allow_list: auto-send only to the targets below. autonomous: send everything (not advised).
+mode = "draft_only"
+allow_list = []              # e.g. ["slack:#ronin-status"]
+
+[llm]
+# provider = "anthropic"     # the default model; unset: the only one configured, else openai
+# embeddings = "openai"      # who embeds memories; Claude has none (keyword recall only)
+
+[llm.openai]                 # secret: openai_api_key
+model = "gpt-4.1"
+# base_url = "https://api.openai.com/v1"   # any OpenAI-compatible server works
+# embedding_model = "text-embedding-3-small"
+# embedding_dimensions = 1536
+[llm.openai.pricing."gpt-4.1"]
+input_per_mtok = 2.0
+output_per_mtok = 8.0
+[llm.openai.pricing."text-embedding-3-small"]
+input_per_mtok = 0.02
+output_per_mtok = 0.0
+
+# [llm.anthropic]            # Claude; secret: anthropic_api_key
+# model = "claude-opus-5-5"
+# effort = "high"            # low | medium | high | xhigh | max
+# refusal_fallback = true    # a refused request is retried on a fallback model in the same call
+# [llm.anthropic.pricing."claude-opus-5-5"]     # USD per million tokens; check current prices
+# input_per_mtok = 4.0
+# output_per_mtok = 20.0
+# [llm.anthropic.pricing."claude-sonnet-5-5"]
+# input_per_mtok = 2.0
+# output_per_mtok = 10.0
+# [llm.anthropic.pricing."claude-haiku-5-5"]
+# input_per_mtok = 0.10
+# output_per_mtok = 0.50
+
+# [llm.modes]                # a model per mode: "model" or "provider:model"
+# triage = "anthropic:claude-haiku-5-5"
+# review = "anthropic:claude-opus-5-5"
+
+[memory]
+backend = "local"            # or "qdrant" (see docker-compose.yml)
+# [memory.qdrant]
+# url = "http://localhost:6334"
+
+[store]
+backend = "local"            # or "mongo" (secret: mongo_uri)
+# [store.mongo]
+# database = "ronin"
+
+[trackers]
+default = "jira"
+
+# [trackers.jira]            # secret: jira_token
+# base_url = "https://acme.atlassian.net"
+# email = "you@acme.com"
+# default_project = "PROJ"
+# [trackers.jira.repos]
+# label_prefix = "repo:"
+# projects = { PROJ = "github:acme/api" }
+
+# [trackers.azure_devops]    # secret: azure_devops_pat, unless auth = "azure_cli"
+# org_url = "https://dev.azure.com/acme"
+# project = "Platform"
+# auth = "azure_cli"         # your `az login` (SSO) instead of a personal access token
+# [trackers.azure_devops.repos]
+# projects = { Platform = "github:acme/api" }
+
+# [trackers.github]          # GitHub Issues; secret: github_token
+# repos = ["acme/api"]
+
+# [trackers.linear]          # secret: linear_api_key
+# team = "ENG"
+# [trackers.linear.repos]
+# projects = { ENG = "github:acme/api" }
+
+[scm.local]
+workspace = ".ronin/workspace"
+branch_prefix = "ronin/"
+# identity = { name = "Ronin", email = "ronin@localhost" }   # commit author
+
+# [scm.github]               # secret: github_token
+# api_url = "https://api.github.com"
+
+# [comm.slack]               # secret: slack_bot_token
+
+[comm]
+# Comment drafts on tickets and PRs, built from the tracker/SCM sections above. Drafts only:
+# they post when a human approves them, like every other message.
+jira_comments = true
+github_comments = true
+
+[budget]                     # per run
+max_cost = 5.0
+max_llm_calls = 150
+max_tokens = 400000
+max_steps = 60
+max_wall_clock_secs = 3600
+
+[scheduler]
+max_concurrent_lanes = 4
+max_attempts = 3
+pr_sync_secs = 300           # how often `ronin serve` checks the PRs Ronin opened (ready, checks,
+                             # review, merged, closed) for the task timelines; 0 = off
+
+[modes.development]
+max_fix_attempts = 2
+# engine = "claude_code"     # who makes the change: "builtin" (default) or a coding agent below
+#                            # ("claude_code", "codex", "gemini", "copilot", "aider").
+#                            # Ronin still verifies, checks the diff, commits and opens the draft PR.
+# Detected from the repo (Cargo, npm, Go, Python…) when unset. Run directly, never via a shell.
+# [modes.development.commands]
+# check = [{ program = "cargo", args = ["check"] }]
+# test  = [{ program = "cargo", args = ["test"] }]                          # unit tests
+# integration = [{ program = "cargo", args = ["test", "--test", "api"] }]   # never detected
+# smoke = [{ program = "make", args = ["smoke"] }]                         # never detected
+# lint  = [{ program = "cargo", args = ["clippy", "--", "-D", "warnings"] }]
+# coverage = [{ program = "cargo", args = ["llvm-cov", "--summary-only"] }]   # Tester only
+# Full verification runs check, test, integration, smoke, then lint; reports and timelines name
+# each stage and read test counts from common runners (cargo, pytest, Jest, Go, Maven, dotnet).
+# BugFix, Tester and Docs use these settings too.
+
+# [modes.analysis]
+# churn_days = 90            # history window for hotspots
+
+# [modes.review]
+# max_comments = 25
+
+# [[modes.triage.routes]]     # teams Triage may propose; none: it suggests an area in words
+# name = "Identity"
+# owns = "login, sessions, SSO"
+
+# [agents.claude_code]       # Claude Code as the engine, run headless in the task worktree
+# command = "claude"         # or a full path
+# auth = "login"             # your Claude login on this machine; "api_key" uses anthropic_api_key
+# model = "opus"             # unset: Claude Code's default
+# max_turns = 60
+# max_cost_usd = 5.0         # per invocation; also capped by [budget]
+# timeout_secs = 1800
+# sandbox = "auto"           # shell sandbox where supported (macOS, Linux, WSL2); "on" | "off"
+# allowed_tools = []         # extra permission rules, e.g. ["Bash(npm run build *)"]
+
+# [agents.codex]             # OpenAI Codex CLI (`codex exec`), sandboxed to the worktree, no network
+# command = "codex"
+# auth = "login"             # your `codex login`; "api_key" passes openai_api_key as CODEX_API_KEY
+# model = "gpt-5-codex"      # unset: the CLI's default
+# timeout_secs = 1800
+# pricing = { input_per_mtok = 1.25, output_per_mtok = 10.0 }   # Codex reports tokens, not cost
+# config = []                # extra `-c key=value`; nothing that loosens the sandbox is accepted
+
+# [agents.gemini]            # Gemini CLI (`gemini -p`), tools limited by a deny-by-default policy
+# command = "gemini"
+# auth = "login"             # your Gemini CLI login; "api_key" uses gemini_api_key
+# model = "pro"
+# max_turns = 60
+# timeout_secs = 1800
+# sandbox = "docker"         # run its tools in the CLI's sandbox; unset: off
+# allowed_commands = []      # commands it may run besides the verify commands, e.g. ["npm run build"]
+# trust_workspace = false    # true: apply the repo's own .gemini/settings.json
+# pricing = { input_per_mtok = 1.25, output_per_mtok = 10.0 }
+
+# [agents.copilot]           # GitHub Copilot CLI (`copilot -p`): file tools and the listed commands only
+# command = "copilot"
+# auth = "login"             # your `copilot login`; "api_key" passes copilot_github_token (fine-grained,
+#                            # "Copilot Requests" only)
+# model = "auto"             # or a model your Copilot plan offers; unset: the CLI's default
+# timeout_secs = 1800
+# allowed_commands = []      # commands it may run besides the verify commands, e.g. ["npm run build"]
+# pricing = { input_per_mtok = 1.25, output_per_mtok = 10.0 }   # charged from reported tokens, if any
+
+# [agents.aider]             # Aider (`aider --message-file`): no auto-commits, no shell commands
+# command = "aider"
+# model = "sonnet"
+# keys = ["anthropic"]       # Ronin secrets passed to it: "anthropic", "openai"
+# edit_format = "diff"
+# timeout_secs = 1800
+# trust_repo_config = false  # true: let it read the repo's .env and .aider.* files (they can
+#                            # point it at another API endpoint, with your key)
+
+[api]
+bind = "127.0.0.1:7878"      # changes need the api_token secret
+
+[mcp]                        # `ronin mcp`: Ronin as tools for your AI assistant (Claude Code, Cursor…)
+read_only = false            # true: only the tools that change nothing (or `ronin mcp --read-only`)
+# max_cost_usd = 2.0         # cost cap for runs an assistant starts, below [budget] max_cost
+max_wait_secs = 600          # the longest start_run waits for a result before returning
+
+# Triggers: label a GitHub issue `ronin:fix` or comment `/ronin fix` on it, and `ronin serve`
+# queues the run. Polled, so no public URL or webhook. Needs [trackers.github] and github_token.
+# [triggers]
+# poll_secs = 60             # how often `ronin serve` looks; 0: only `ronin triggers poll`
+# allowed_users = ["me"]     # who may trigger runs; "me" is the github_token's owner
+# allow_collaborators = false  # true: also people GitHub marks owner/member/collaborator
+# max_runs_per_hour = 4      # across all triggers; 0: no limit
+# max_cost_usd = 2.0         # cost cap per triggered run, below [budget] max_cost
+# command = "/ronin"         # `/ronin fix`, `/ronin triage`, `/ronin review` (on a PR)…
+# [triggers.labels]          # setting this replaces the default labels
+# "ronin:fix" = "development"
+# "ronin:triage" = "triage"
+# "ronin:review" = "review"
+# [triggers.github]
+# repos = ["you/project"]    # default: [trackers.github] repos
+
+# Tracing: set OTEL_EXPORTER_OTLP_ENDPOINT (or pass --otlp-endpoint) to export every run as an
+# OpenTelemetry trace over OTLP/HTTP, e.g. http://localhost:4318. Headers: OTEL_EXPORTER_OTLP_HEADERS.

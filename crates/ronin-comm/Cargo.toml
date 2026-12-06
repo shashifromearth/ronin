@@ -1,0 +1,24 @@
+[package]
+name = "ronin-comm"
+description = "Ronin's communication channels: Slack, GitHub comments and Jira comments (drafts only, sent through the send gate)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ronin-core.workspace = true
+ronin-http.workspace = true
+async-trait.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+ronin-core = { workspace = true, features = ["mock"] }
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

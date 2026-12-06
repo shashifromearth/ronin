@@ -1,0 +1,20 @@
+[package]
+name = "ronin-tui"
+description = "Ronin's terminal UI: watch runs, approve, reject and send drafts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ronin-core.workspace = true
+ronin-scheduler.workspace = true
+ratatui = "0.29"
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+ronin-core = { workspace = true, features = ["mock"] }
+ronin-modes.workspace = true
+
+[lints]
+workspace = true

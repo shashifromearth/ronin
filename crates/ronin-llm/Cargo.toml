@@ -1,0 +1,22 @@
+[package]
+name = "ronin-llm"
+description = "LLM providers for Ronin: OpenAI and OpenAI-compatible servers, Anthropic Claude, and a per-mode router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ronin-core.workspace = true
+ronin-http.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,98 @@
+# Builds ronin for each platform on a version tag and opens a DRAFT GitHub release with the
+# archives and SHA256SUMS. A maintainer reviews and publishes it; until then install.sh and
+# install.ps1 (which use releases/latest) keep serving the previous release.
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v0.2.0)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on the oldest supported runner images so the Linux binaries need only an old glibc.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-13 }
+          - { target: aarch64-apple-darwin, os: macos-14 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Toolchain
+        shell: bash
+        run: rustup show active-toolchain && rustup target add ${{ matrix.target }}
+      - name: Check the tag matches the crate version
+        shell: bash
+        run: |
+          version="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          [ "v$version" = "$TAG" ] || { echo "tag $TAG does not match Cargo.toml version $version" >&2; exit 1; }
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p ronin-cli --target ${{ matrix.target }}
+      - name: Smoke test
+        shell: bash
+        run: |
+          bin=target/${{ matrix.target }}/release/ronin
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          "$bin" --version
+          "$bin" --help >/dev/null
+      - name: Package
+        shell: bash
+        run: |
+          bin=target/${{ matrix.target }}/release/ronin
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          scripts/package.sh ${{ matrix.target }} "$bin" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ronin-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum ronin-* > SHA256SUMS && cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" dist/* --draft --verify-tag --title "ronin $TAG" --notes "$(cat <<'EOF'
+          Install on Linux or macOS: `curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh`
+          Install on Windows (PowerShell): `irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex`
+          Then: `ronin setup`.
+
+          Every archive's SHA-256 is in SHA256SUMS; the install scripts check it.
+          EOF
+          )"

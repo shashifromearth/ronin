@@ -1,0 +1,23 @@
+[package]
+name = "ronin-examples"
+description = "Runnable examples: `cargo run -p ronin-examples --example demo`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[[example]]
+name = "demo"
+path = "demo.rs"
+
+[dev-dependencies]
+ronin-core = { workspace = true, features = ["mock"] }
+ronin-modes.workspace = true
+ronin-scheduler.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

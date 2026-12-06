@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ronin</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header>
+    <h1>Ronin</h1>
+    <span id="policy" class="pill"></span>
+    <span id="mode" class="pill"></span>
+    <span class="grow"></span>
+    <label>You <input id="actor" placeholder="your name" autocomplete="off" size="12"></label>
+    <label>Token <input id="token" type="password" placeholder="RONIN_API_TOKEN" autocomplete="off" size="18"></label>
+  </header>
+  <p id="flash" role="status" hidden></p>
+  <main>
+    <section>
+      <h2>Drafts awaiting a human <span id="draft-count" class="count"></span></h2>
+      <p class="hint">Nothing leaves Ronin until someone here approves and sends it.</p>
+      <div id="drafts"></div>
+    </section>
+    <section>
+      <h2>Queue a run</h2>
+      <form id="enqueue">
+        <input name="task" placeholder="PROJ-42" required size="10">
+        <select name="mode" title="Change modes open draft PRs; read-only modes only draft reports and comments">
+          <optgroup label="Change code (draft PR)">
+            <option value="development">development</option>
+            <option value="bug_fix">bug_fix</option>
+            <option value="tester">tester</option>
+            <option value="docs">docs</option>
+          </optgroup>
+          <optgroup label="Read-only (drafts)">
+            <option value="analysis">analysis</option>
+            <option value="review">review</option>
+            <option value="triage">triage</option>
+            <option value="status_reporter">status_reporter</option>
+          </optgroup>
+        </select>
+        <input name="ask" placeholder="ask (optional; review: owner/name#17)" size="28">
+        <input name="reply_to" placeholder="reply to, e.g. slack:#eng" size="20">
+        <label><input type="checkbox" name="dry_run"> dry run</label>
+        <button>Queue</button>
+      </form>
+    </section>
+    <section>
+      <h2>Tasks <span id="history-count" class="count"></span></h2>
+      <p class="hint">Every task Ronin worked on, latest activity first. Click one to see how it went.</p>
+      <form id="history-filter">
+        <input name="q" type="search" placeholder="search key, title, repo, assignee" size="30">
+        <select name="outcome" title="Where the task stands">
+          <option value="">any outcome</option>
+          <option value="merged">merged</option>
+          <option value="pr_open">PR open</option>
+          <option value="pr_closed">PR closed</option>
+          <option value="delivered">delivered (branch)</option>
+          <option value="reported">reported</option>
+          <option value="running">running</option>
+          <option value="queued">queued</option>
+          <option value="blocked">blocked</option>
+          <option value="failed">failed</option>
+          <option value="cancelled">cancelled</option>
+          <option value="not_started">not started</option>
+        </select>
+        <select name="mode">
+          <option value="">any mode</option>
+          <option value="development">development</option>
+          <option value="bug_fix">bug_fix</option>
+          <option value="tester">tester</option>
+          <option value="docs">docs</option>
+          <option value="analysis">analysis</option>
+          <option value="review">review</option>
+          <option value="triage">triage</option>
+          <option value="status_reporter">status_reporter</option>
+        </select>
+        <select name="since">
+          <option value="">any time</option>
+          <option value="1">last 24 hours</option>
+          <option value="7">last 7 days</option>
+          <option value="30">last 30 days</option>
+        </select>
+        <label><input type="checkbox" name="include_idle"> include tasks never run</label>
+      </form>
+      <table>
+        <thead><tr><th>Task</th><th>Title</th><th>Outcome</th><th>Runs</th><th>Last mode</th><th>Working</th><th>Cost</th><th>PR</th><th>Last activity</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+    </section>
+    <section id="task" hidden>
+      <h2><span id="task-title"></span> <span class="grow"></span><button id="task-close" class="small">Close</button></h2>
+      <p id="task-facts" class="facts"></p>
+      <div id="task-runs"></div>
+      <div id="artifact" hidden>
+        <h3><span id="artifact-title"></span> <button id="artifact-close" class="small">Close</button></h3>
+        <pre id="artifact-body"></pre>
+      </div>
+    </section>
+    <section>
+      <h2>Runs</h2>
+      <table>
+        <thead><tr><th>Task</th><th>Mode</th><th>State</th><th>Cost</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="runs"></tbody>
+      </table>
+    </section>
+    <section id="detail" hidden>
+      <h2 id="detail-title"></h2>
+      <pre id="detail-summary"></pre>
+      <h3>Steps</h3>
+      <ol id="detail-steps"></ol>
+      <h3>Artifacts</h3>
+      <ul id="detail-artifacts"></ul>
+    </section>
+    <section>
+      <h2>Audit log <button id="verify" class="small">Verify chain</button> <span id="verify-result"></span></h2>
+      <table>
+        <thead><tr><th>#</th><th>When</th><th>Actor</th><th>Action</th><th>Subject</th></tr></thead>
+        <tbody id="audit"></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
