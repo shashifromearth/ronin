@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · History</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2">
+  <nav aria-label="Tasks" style="flex: 1 1 260px; max-width: 320px; box-sizing: border-box; padding: 24px 14px; background: #EFEDE6; display: flex; flex-direction: column; gap: 6px">
+    <a href="Main.dc.html" style="margin: 0 8px 12px; font-size: 14px; text-decoration: none">← Today</a>
+    <p style="margin: 0 8px 6px; font-size: 14px; font-weight: 600">End of the day · this week</p>
+    <sc-for list="{{tasks}}" as="t" hint-placeholder-count="6">
+      <button type="button" onClick="{{t.pick}}" aria-current="{{t.current}}" style="{{t.style}}">
+        <span style="display: block; font-size: 12px; font-weight: 600; color: {{t.tone}}">{{t.outcome}}</span>
+        <span style="display: block; font-size: 14px; font-weight: 600; margin-top: 2px">#{{t.num}} {{t.title}}</span>
+        <span style="display: block; font-size: 12px; color: #5E5B53; margin-top: 2px">{{t.when}}</span>
+      </button>
+    </sc-for>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 16px; max-width: 1000px">
+    <header style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end">
+      <div style="min-width: 0">
+        <p style="margin: 0 0 4px; font-size: 14px; color: #5E5B53">Issue #2 · started by Asha · Copilot wrote the code · 4 min of work · $0.00</p>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 28px; line-height: 1.15; letter-spacing: -0.02em">How “& Co” names got fixed</h1>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+        <span title="Every decision is signed into Ronin’s tamper-evident audit log" style="padding: 6px 12px; border-radius: 99px; background: #E3F1EF; color: #0A4644; font-size: 13px; font-weight: 600">✓ Audit record intact</span>
+        <button type="button" onClick="{{copy}}" style="min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">{{copyLabel}}</button>
+      </div>
+    </header>
+
+    <sc-if value="{{otherPicked}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; padding: 10px 14px; border-radius: 10px; background: #FFFFFF; border: 1px dashed #DEDBD2; font-size: 14px; color: #5E5B53">In this prototype only issue #2 has a full history; the others look the same.</p>
+    </sc-if>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center">
+      <div role="group" aria-label="Show" style="display: flex; gap: 6px; flex-wrap: wrap">
+        <sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+          <button type="button" aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="{{f.style}}">{{f.label}}</button>
+        </sc-for>
+      </div>
+      <button type="button" aria-pressed="{{techStr}}" onClick="{{toggleTech}}" style="min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid #DEDBD2; background: {{techBg}}; font-size: 14px; cursor: pointer">{{techLabel}}</button>
+    </div>
+
+    <ol aria-label="Timeline" style="list-style: none; margin: 0; padding: 4px 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+      <sc-for list="{{events}}" as="e" hint-placeholder-count="10">
+        <li style="display: flex; gap: 14px; padding: 12px 0; border-top: {{e.rule}}">
+          <span style="flex: 0 0 48px; font-size: 13px; color: #5E5B53; font-variant-numeric: tabular-nums; padding-top: 2px">{{e.at}}</span>
+          <span style="{{e.tagStyle}}">{{e.tag}}</span>
+          <div style="flex: 1 1 auto; min-width: 0">
+            <button type="button" onClick="{{e.toggle}}" aria-expanded="{{e.openStr}}" style="padding: 0; border: 0; background: transparent; text-align: left; font-size: 15px; color: #1C1B19; cursor: pointer; line-height: 1.45">{{e.text}}</button>
+            <sc-if value="{{e.open}}" hint-placeholder-val="{{ false }}">
+              <p style="margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #F3F1EA; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #3F3C35; overflow-wrap: anywhere">{{e.detail}}</p>
+            </sc-if>
+          </div>
+        </li>
+      </sc-for>
+    </ol>
+    <p style="margin: 0; font-size: 13px; color: #5E5B53; overflow-wrap: anywhere">{{footNote}}</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: 2, filter: 'all', tech: false, open: {}, copied: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const tasks = [
+      { num: 2, title: '“& Co” names not matched', outcome: 'Approved and merged', when: 'Today 9:12 to 10:30', tone: '#0A4644' },
+      { num: 4, title: '“P.O. Box” matching', outcome: 'Approved', when: 'Today 9:40', tone: '#0A4644' },
+      { num: 3, title: 'Checks for space-fixing', outcome: 'Approved', when: 'Today 10:05', tone: '#0A4644' },
+      { num: 5, title: 'Docs: scanned digits', outcome: 'Sent back, Ronin is reworking it', when: 'Today 10:20', tone: '#8A3F06' },
+      { num: 1, title: 'When does review happen?', outcome: 'Reply posted', when: 'Today 9:05', tone: '#0A4644' },
+      { num: 12, title: 'Read totals from page 2', outcome: 'Needed a hand, then done', when: 'Friday', tone: '#8A3F06' }
+    ];
+    const convo = [
+      { at: '9:13', k: 'ronin', text: 'Ronin gave Copilot the task: fix “& Co” matching in issue #2, write checks first, run only “python -m pytest -q”, end with a report.', detail: 'task file: 1.9 KB · allowed tools: read, edit, shell(python), shell(git status/diff/log)' },
+      { at: '9:13', k: 'agent', text: 'Copilot: “I’ll read normalize.py and the existing tests to see how suffixes are removed.”', detail: 'read src/w9_onboarding/utils/normalize.py · read tests/test_rules.py' },
+      { at: '9:14', k: 'tool', text: 'Copilot added 3 checks to tests/test_rules.py and ran them.', detail: 'edit tests/test_rules.py +10 · python -m pytest -q → 2 failed, 71 passed' },
+      { at: '9:14', k: 'refused', text: 'Copilot tried to install a package. Ronin blocked it (not allowed for this task).', detail: 'shell(pip install rapidfuzz) → refused by Ronin’s tool rules' },
+      { at: '9:15', k: 'agent', text: 'Copilot: “After the legal suffix is removed, a trailing ‘and’ is left. I’ll remove it only in that position.”', detail: 'no action: Copilot explained its next step' },
+      { at: '9:15', k: 'tool', text: 'Copilot changed normalize.py and ran all checks again.', detail: 'edit src/w9_onboarding/utils/normalize.py +2 · python -m pytest -q → 73 passed' },
+      { at: '9:16', k: 'agent', text: 'Copilot’s report: fixed the dangling “and”, kept “Johnson & Johnson”, 3 new checks.', detail: '6 turns · 41 s · Copilot session 5f49782e… (kept by Copilot on this computer)' }
+    ];
+    const tags = { ronin: ['Ronin', '#EFEDE6', '#3F3C35'], agent: ['Copilot', '#E8EEF9', '#24407A'], tool: ['Action', '#E3F1EF', '#0A4644'], refused: ['Blocked', '#FDF3E7', '#8A3F06'], people: ['People', '#EFEDE6', '#3F3C35'], step: ['Ronin', '#EFEDE6', '#3F3C35'], checks: ['Checks', '#E3F1EF', '#0A4644'], changes: ['Change', '#E8EEF9', '#24407A'] };
+    const all = [
+      { at: '9:12', k: 'people', text: 'Asha started “Fix a bug” on issue #2.', detail: 'run_01JF… · mode bug_fix · budget $2.00 · engine copilot' },
+      { at: '9:12', k: 'step', text: 'Made a clean copy of the project to work in.', detail: 'worktree ronin/bug_fix/2-co-names from main @ 4f1c2e0' },
+      { at: '9:13', k: 'checks', text: 'Checked the project first: all 70 checks pass.', detail: 'python -m pytest -q → 70 passed in 3.1s' },
+      { at: '9:13', k: 'step', text: 'Planned two steps: checks for the bug, then the fix.', detail: 'plan: tests/test_rules.py, src/w9_onboarding/utils/normalize.py' },
+      { at: '9:14', k: 'checks', text: 'Wrote 3 new checks. 2 fail on today’s code, which proves the bug is real.', detail: 'python -m pytest -q → 2 failed, 71 passed' },
+      { at: '9:15', k: 'changes', text: 'Changed one rule in the name cleaner.', detail: 'src/w9_onboarding/utils/normalize.py +2 −0 · tests/test_rules.py +10' },
+      { at: '9:16', k: 'checks', text: 'All 73 checks pass.', detail: 'python -m pytest -q → 73 passed in 3.4s' },
+      { at: '9:16', k: 'changes', text: 'Saved the change and sent it to GitHub as draft #7.', detail: 'commit 9d2a7b1 · push ronin/bug_fix/2-co-names · PR #7 opened as draft' },
+      { at: '9:17', k: 'people', text: 'Ravi was told it’s ready for review.', detail: 'notification: desktop · review requested on PR #7' },
+      { at: '10:02', k: 'people', text: 'Ravi approved it and marked it ready.', detail: 'approval by ravi · audit entry 412, chained to 411' },
+      { at: '10:30', k: 'changes', text: 'Merged on GitHub by Ravi.', detail: 'PR #7 merged into main · recorded by PR sync' }
+    ];
+    const shown = s.filter === 'agent' ? convo : all.filter((e) => s.filter === 'all' || e.k === s.filter);
+    const filters = [['all', 'Everything'], ['changes', 'Changes'], ['checks', 'Checks'], ['people', 'People'], ['agent', 'What Copilot did']];
+    return {
+      otherPicked: s.picked !== 2,
+      tasks: tasks.map((t) => {
+        const on = t.num === s.picked;
+        return { ...t, current: on ? 'true' : 'false', pick: () => this.setState({ picked: t.num }),
+          style: 'text-align: left; min-height: 44px; padding: 10px 12px; border-radius: 10px; cursor: pointer; color: #1C1B19; border: 0; background: ' + (on ? '#FFFFFF' : 'transparent') + '; box-shadow: ' + (on ? '0 1px 2px rgba(28,27,25,.12)' : 'none') };
+      }),
+      filters: filters.map(([id, label]) => {
+        const on = s.filter === id;
+        return { label, on: on ? 'true' : 'false', pick: () => this.setState({ filter: id }),
+          style: 'min-height: 36px; padding: 0 14px; border-radius: 99px; font-size: 14px; cursor: pointer; border: 1px solid ' + (on ? '#1C1B19' : '#DEDBD2') + '; background: ' + (on ? '#1C1B19' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#1C1B19') };
+      }),
+      tech: s.tech,
+      techStr: s.tech ? 'true' : 'false',
+      techBg: s.tech ? '#E3F1EF' : '#FFFFFF',
+      techLabel: s.tech ? 'Hide technical detail' : 'Show technical detail',
+      toggleTech: () => this.setState({ tech: !s.tech, open: {} }),
+      events: shown.map((e, i) => {
+        const key = e.at + e.text;
+        const open = s.tech ? !s.open[key] : !!s.open[key];
+        const t = tags[e.k];
+        return { ...e, open, openStr: open ? 'true' : 'false', tag: t[0], rule: i === 0 ? '0' : '1px solid #EFEDE6',
+          tagStyle: 'flex: 0 0 64px; align-self: flex-start; text-align: center; padding: 2px 0; border-radius: 99px; font-size: 12px; font-weight: 600; background: ' + t[1] + '; color: ' + t[2],
+          toggle: () => this.setState({ open: { ...s.open, [key]: !s.open[key] } }) };
+      }),
+      footNote: s.filter === 'agent' ? 'Ronin records the conversation from the coding agent’s own log, so it reads the same for Copilot, Claude Code or any other agent. Copilot also keeps the session on this computer: a reviewer can reopen it with “copilot --resume 5f49782e…” in the task’s folder.' : 'Click any line for the technical detail behind it. Asha sees the plain lines; Ravi can open them all.',
+      copyLabel: s.copied ? 'Copied' : 'Copy as text',
+      copy: () => this.setState({ copied: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

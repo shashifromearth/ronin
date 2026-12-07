@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in Ronin doesn't work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For security problems, don't use this form: see SECURITY.md.
+        Please remove tokens, keys and private code from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, and what happened instead.
+      placeholder: |
+        I ran `ronin run PROJ-42 --mode development --wait`.
+        I expected a draft PR. Instead the run stopped with…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Ronin version
+      description: Output of `ronin --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did it happen?
+      options:
+        - ronin CLI
+        - Ronin Desktop
+        - Web dashboard
+        - MCP (AI assistant)
+        - GitHub triggers
+        - Autopilot or Sleep
+        - Install or setup
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: "`ronin status`, `ronin runs show <id>`, or the task's timeline. Remove secrets."
+      render: text

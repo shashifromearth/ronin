@@ -15,10 +15,13 @@
 //!   lessons to memory. Modes only see `RunContext`.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use ronin_core::artifact::{ArtifactContent, ArtifactKind};
 use ronin_core::audit::{Actor, AuditAction, AuditEntry};
 use ronin_core::budget::Budget;
@@ -40,9 +43,16 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 
+mod autopilot;
 mod pr_sync;
+mod sleep;
 mod triggers;
-pub use pr_sync::{PrSyncReport, run_for_pull_request, sync_pull_requests};
+pub use autopilot::{
+    AutoRun, Autopilot, AutopilotReport, AutopilotSettings, AutopilotStatus, ReportItem, Skip, WorkHours,
+    choose as autopilot_choose,
+};
+pub use pr_sync::{MarkReady, PrSyncReport, mark_ready, parse_pr_ref, run_for_pull_request, sync_pull_requests};
+pub use sleep::{MAX_SLEEP_DAYS, Sleep, SleepStatus};
 pub use triggers::{TriggerConfig, TriggerDecision, TriggerOutcome, TriggerReport, Triggers};
 
 /// The task for `key`: the stored copy, or (when absent or `refresh` is set) a fresh pull from
@@ -126,6 +136,9 @@ impl Default for SchedulerConfig {
     }
 }
 
+/// How often `serve` lets Autopilot look at the queue.
+const AUTOPILOT_LOOK: Duration = Duration::from_secs(10);
+
 /// What a human asked for.
 #[derive(Debug, Clone)]
 pub struct RunRequest {
@@ -140,6 +153,8 @@ pub struct RunRequest {
     /// Who asked, when it was not a person at a Ronin prompt (e.g. `mcp:claude-code`); recorded
     /// in the audit log with the queued run.
     pub requested_by: Option<String>,
+    /// Start no earlier than this (`Run::start_at`). `None` or a past time: as soon as possible.
+    pub start_at: Option<DateTime<Utc>>,
 }
 
 impl RunRequest {
@@ -152,6 +167,7 @@ impl RunRequest {
             reply_to: None,
             allow_sensitive: None,
             requested_by: None,
+            start_at: None,
         }
     }
 }
@@ -174,9 +190,13 @@ struct Inner {
     busy_lanes: HashSet<String>,
     cancels: HashMap<RunId, CancelHandle>,
     not_before: HashMap<RunId, Instant>,
+    /// Queued runs a claim or a start-time change is working on, so the two never cross.
+    held: HashSet<RunId>,
     overrides: HashMap<RunId, Approval>,
     handles: Vec<JoinHandle<()>>,
     shutting_down: bool,
+    /// Runs sent back to the queue because Ronin went to sleep: their cancellation requeues them.
+    resting: HashSet<RunId>,
 }
 
 pub struct Scheduler {
@@ -186,6 +206,36 @@ pub struct Scheduler {
     inner: Mutex<Inner>,
     wake: Notify,
     triggers: Option<Arc<Triggers>>,
+    /// Works through assigned tasks while nobody is at the computer, when turned on.
+    autopilot: Arc<Autopilot>,
+    /// While asleep nothing starts: no queued run, no Autopilot pick, no polling.
+    sleep: Arc<Sleep>,
+    /// Where each executing run holds an OS file lock, so another process on this machine can
+    /// tell a live run from one a crash left behind (see [`Scheduler::with_run_locks`]).
+    locks: Option<PathBuf>,
+}
+
+/// Holds `<dir>/<run id>.lock` locked while a run executes. The OS lets go of the lock when the
+/// process ends, crash included, so a lock nobody holds means nobody is running that run.
+struct RunLock {
+    _file: File,
+}
+
+impl RunLock {
+    /// `Ok(None)`: another process holds the lock, so the run is alive there.
+    fn try_acquire(dir: &Path, id: RunId) -> Result<Option<Self>> {
+        std::fs::create_dir_all(dir)?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(format!("{id}.lock")))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self { _file: file })),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
 }
 
 impl Scheduler {
@@ -197,7 +247,60 @@ impl Scheduler {
             inner: Mutex::new(Inner::default()),
             wake: Notify::new(),
             triggers: None,
+            autopilot: Arc::new(Autopilot::load(None)),
+            sleep: Arc::new(Sleep::load(None)),
+            locks: None,
         }
+    }
+
+    /// Keeps Autopilot's state in `path`, so it carries on after a restart. Without it, Autopilot
+    /// works but forgets it was on when the process ends.
+    pub fn with_autopilot(mut self, path: impl Into<PathBuf>) -> Self {
+        self.autopilot = Arc::new(Autopilot::load(Some(path.into())));
+        self
+    }
+
+    pub fn autopilot(&self) -> &Arc<Autopilot> {
+        &self.autopilot
+    }
+
+    /// Keeps sleep in `path`, so Ronin stays asleep across restarts (and `ronin sleep` in a
+    /// terminal reaches a running `ronin serve`).
+    pub fn with_sleep(mut self, path: impl Into<PathBuf>) -> Self {
+        self.sleep = Arc::new(Sleep::load(Some(path.into())));
+        self
+    }
+
+    pub fn sleep(&self) -> &Arc<Sleep> {
+        &self.sleep
+    }
+
+    /// Asks every run working in this process to stop at its next step and go back to the queue,
+    /// to carry on when Ronin wakes. Returns those runs.
+    pub(crate) fn rest_running(&self) -> Vec<RunId> {
+        let mut inner = self.inner();
+        let ids: Vec<RunId> = inner.cancels.keys().copied().collect();
+        for id in &ids {
+            inner.resting.insert(*id);
+        }
+        for handle in inner.cancels.values() {
+            handle.cancel();
+        }
+        ids
+    }
+
+    /// Ronin woke: start what is queued.
+    pub(crate) fn nudge(&self) {
+        self.inner().resting.clear();
+        self.wake.notify_one();
+    }
+
+    /// Keeps a lock file per executing run in `dir`, so [`Scheduler::recover_interrupted`] leaves
+    /// alone runs that another process on this machine (`ronin run --wait`, a second `serve`) is
+    /// still executing. Without it, every active run counts as interrupted.
+    pub fn with_run_locks(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.locks = Some(dir.into());
+        self
     }
 
     /// Labels and comments on the code host that queue runs; `serve` polls them every
@@ -246,6 +349,7 @@ impl Scheduler {
         if let Some(target) = request.reply_to {
             run = run.with_reply_to(target);
         }
+        run = run.with_start_at(request.start_at);
         self.services.store.insert_run(&run).await?;
         if let Some(approval) = request.allow_sensitive {
             self.inner().overrides.insert(run.id, approval);
@@ -253,6 +357,9 @@ impl Scheduler {
         let mut details = json!({ "mode": run.mode, "lane": run.lane, "dry_run": run.dry_run });
         if let Some(by) = request.requested_by {
             details["requested_by"] = json!(by);
+        }
+        if let Some(at) = run.start_at {
+            details["start_at"] = json!(at);
         }
         self.audit(&run, AuditAction::RunQueued, details).await;
         tracing::info!(run = %run.id, task = %run.task_key, mode = %run.mode, lane = %run.lane, "queued");
@@ -270,17 +377,22 @@ impl Scheduler {
         Ok(!self.services.store.list_runs(&filter).await?.is_empty())
     }
 
-    /// Claims `run` (Queued → Preparing) if its lane is free. `false`: not claimable now.
+    /// Claims `run` (Queued → Preparing) if it is due and its lane is free. `false`: not
+    /// claimable now.
     async fn claim(&self, run: &Run) -> Result<bool> {
+        if !run.is_due(Utc::now()) {
+            return Ok(false);
+        }
         {
             let mut inner = self.inner();
-            if inner.shutting_down || inner.busy_lanes.contains(&run.lane) {
+            if inner.shutting_down || inner.busy_lanes.contains(&run.lane) || inner.held.contains(&run.id) {
                 return Ok(false);
             }
             if inner.not_before.get(&run.id).is_some_and(|t| *t > Instant::now()) {
                 return Ok(false);
             }
             inner.busy_lanes.insert(run.lane.clone());
+            inner.held.insert(run.id);
         }
         let claimed = match self.lane_active_elsewhere(&run.lane).await {
             Ok(false) => {
@@ -292,15 +404,21 @@ impl Scheduler {
             Ok(true) => Ok(false),
             Err(e) => Err(e),
         };
+        let mut inner = self.inner();
+        inner.held.remove(&run.id);
         if !matches!(claimed, Ok(true)) {
-            self.inner().busy_lanes.remove(&run.lane);
+            inner.busy_lanes.remove(&run.lane);
         }
+        drop(inner);
         claimed
     }
 
     /// One scheduling pass: claims the oldest queued run of each free lane, up to capacity, and
     /// starts it in the background. Returns the runs started.
     pub async fn tick(self: &Arc<Self>) -> Result<Vec<RunId>> {
+        if self.sleep.is_asleep() {
+            return Ok(Vec::new());
+        }
         let queued = self
             .services
             .store
@@ -350,6 +468,18 @@ impl Scheduler {
                 run.state
             )));
         }
+        if let Some(at) = run.start_at.filter(|_| !run.is_due(Utc::now())) {
+            return Err(RoninError::invalid_input(format!(
+                "run {id} is planned for {at}; change its time to start it now"
+            )));
+        }
+        if self.sleep.is_asleep() {
+            let until = self.sleep.status().until;
+            return Err(RoninError::invalid_input(format!(
+                "Ronin is asleep{}; wake it (`ronin wake`) to start runs. The run stays queued.",
+                until.map(|u| format!(" until {u}")).unwrap_or_default()
+            )));
+        }
         if !self.claim(&run).await? {
             return Err(RoninError::invalid_input(format!(
                 "lane `{}` is busy (or the run is backing off); it will run when the lane frees up",
@@ -371,17 +501,38 @@ impl Scheduler {
             mode = tracing::field::Empty,
             state = tracing::field::Empty
         );
+        let lock = match &self.locks {
+            Some(dir) => match RunLock::try_acquire(dir, id) {
+                Ok(Some(lock)) => Some(lock),
+                Ok(None) => {
+                    self.release(id, &lane);
+                    return Err(RoninError::invalid_input(format!(
+                        "run {id} is already executing in another process"
+                    )));
+                }
+                Err(e) => {
+                    tracing::warn!(run = %id, error = %e, "run lock unavailable; executing without it");
+                    None
+                }
+            },
+            None => None,
+        };
         let result = self.execute(id).instrument(span.clone()).await;
+        drop(lock);
         if let Ok(report) = &result {
             span.record("state", report.run.state.as_str());
         }
+        self.release(id, &lane);
+        result
+    }
+
+    fn release(&self, id: RunId, lane: &str) {
         {
             let mut inner = self.inner();
-            inner.busy_lanes.remove(&lane);
+            inner.busy_lanes.remove(lane);
             inner.cancels.remove(&id);
         }
         self.wake.notify_one();
-        result
     }
 
     async fn execute(&self, id: RunId) -> Result<RunReport> {
@@ -491,7 +642,10 @@ impl Scheduler {
     }
 
     async fn finish_error(&self, mut ctx: RunContext, error: RoninError) -> Result<RunReport> {
-        let shutting_down = self.inner().shutting_down;
+        let (shutting_down, resting) = {
+            let mut inner = self.inner();
+            (inner.shutting_down, inner.resting.remove(&ctx.run().id))
+        };
         match error {
             RoninError::Escalation(escalation) => {
                 let card = blocked_card(&ctx, &escalation);
@@ -509,6 +663,7 @@ impl Scheduler {
                 self.finish_outcome(ctx, ModeOutcome::blocked(escalation, card)).await
             }
             RoninError::Cancelled if shutting_down => self.requeue_after(ctx, "shutdown", Duration::ZERO).await,
+            RoninError::Cancelled if resting => self.requeue_after(ctx, "Ronin went to sleep", Duration::ZERO).await,
             RoninError::Cancelled => {
                 ctx.transition(RunState::Cancelled, Some("cancelled".into())).await?;
                 self.finish_terminal(ctx, TerminatorStatus::Failed, None).await
@@ -606,6 +761,51 @@ impl Scheduler {
         }
     }
 
+    /// Changes when a queued run starts: `Some(at)` plans it for then, `None` (or a time already
+    /// past) starts it as soon as its lane is free. `who` is recorded in the audit log.
+    pub async fn replan(&self, id: RunId, start_at: Option<DateTime<Utc>>, who: &str) -> Result<Run> {
+        if !self.inner().held.insert(id) {
+            return Err(RoninError::invalid_input(format!(
+                "run {id} is starting or being changed; try again"
+            )));
+        }
+        let result = self.replan_held(id, start_at, who).await;
+        self.inner().held.remove(&id);
+        if result.is_ok() {
+            self.wake.notify_one();
+        }
+        result
+    }
+
+    async fn replan_held(&self, id: RunId, start_at: Option<DateTime<Utc>>, who: &str) -> Result<Run> {
+        let run = self.services.store.get_run(id).await?;
+        // A run this process is starting holds its lane: past the queue already.
+        if run.state != RunState::Queued || self.inner().cancels.contains_key(&id) {
+            return Err(RoninError::invalid_input(format!(
+                "run {id} is {}; only a queued run can change its start time",
+                run.state
+            )));
+        }
+        let mut run = run.with_start_at(start_at);
+        run.updated_at = Utc::now();
+        // `held` keeps this process from claiming it between the read and the write. The one
+        // scheduler per store is `ronin serve`; a `ronin run` in another process is not guarded.
+        self.services.store.update_run(&run).await?;
+        let entry = AuditEntry::new(
+            Actor::Human { id: who.to_string() },
+            AuditAction::RunPlanned,
+            id.to_string(),
+        )
+        .with_run(id)
+        .with_task(run.task_id)
+        .with_details(json!({ "start_at": run.start_at }));
+        if let Err(e) = self.services.store.append(entry).await {
+            tracing::warn!(run = %id, error = %e, "failed to write audit entry");
+        }
+        tracing::info!(run = %id, start_at = ?run.start_at, "start time changed");
+        Ok(run)
+    }
+
     /// Puts a blocked or paused run back in the queue (after a human answered or raised the budget).
     pub async fn requeue(&self, id: RunId, reason: &str) -> Result<Run> {
         let run = self.services.store.get_run(id).await?;
@@ -628,7 +828,9 @@ impl Scheduler {
     }
 
     /// After a crash: runs left active with no worker go back to the queue to resume. Call once
-    /// at startup, and only when this is the only scheduler using the store.
+    /// at startup. With [`Scheduler::with_run_locks`], a run another process on this machine is
+    /// still executing is left alone; without it, call this only when no other process uses the
+    /// store.
     pub async fn recover_interrupted(&self) -> Result<Vec<RunId>> {
         let filter = RunFilter {
             states: ACTIVE.to_vec(),
@@ -638,6 +840,18 @@ impl Scheduler {
         for run in self.services.store.list_runs(&filter).await? {
             if self.inner().cancels.contains_key(&run.id) {
                 continue;
+            }
+            // Probe the run's lock: held means a live process is executing it. The probe lets go
+            // at once; whoever resumes the run takes the lock again in `drive`.
+            if let Some(dir) = &self.locks {
+                match RunLock::try_acquire(dir, run.id) {
+                    Ok(Some(_probe)) => {}
+                    Ok(None) => {
+                        tracing::info!(run = %run.id, "run is executing in another process; not recovering it");
+                        continue;
+                    }
+                    Err(e) => tracing::warn!(run = %run.id, error = %e, "could not probe the run lock"),
+                }
             }
             let store = &self.services.store;
             if store
@@ -673,13 +887,40 @@ impl Scheduler {
             .map(|t| Duration::from_secs(t.config().poll_secs));
         let mut last_poll: Option<Instant> = None;
         let polling = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut last_autopilot: Option<Instant> = None;
+        let mut rested = false;
         tokio::pin!(shutdown);
         loop {
+            // Asleep: nothing starts and nothing is polled. Runs working when it fell asleep
+            // finish, or go back to the queue when sleep said to stop them (asked once per sleep,
+            // also when `ronin sleep --stop-current` came from another process).
+            if self.sleep.wake_if_due(&self).await {
+                self.nudge();
+            }
+            let asleep = self.sleep.is_asleep();
+            if !asleep {
+                rested = false;
+            } else if !rested && self.sleep.stops_current() {
+                rested = true;
+                self.rest_running();
+            }
+            // Autopilot looks every few seconds (cheap when off or busy) and does its own fetching
+            // in the background, so a slow tracker never holds up the queue.
+            if !asleep && last_autopilot.is_none_or(|at| at.elapsed() >= AUTOPILOT_LOOK) && self.autopilot.is_on() {
+                last_autopilot = Some(Instant::now());
+                let scheduler = Arc::clone(&self);
+                tokio::spawn(async move {
+                    if let Err(e) = scheduler.autopilot.step(&scheduler).await {
+                        tracing::warn!(error = %e, "autopilot step failed");
+                    }
+                });
+            }
             if let Err(e) = self.tick().await {
                 tracing::error!(error = %e, "scheduling pass failed");
             }
             // PR follow-up runs beside the queue, never in its way, and never twice at once.
             if let Some(every) = pr_sync
+                && !asleep
                 && last_sync.is_none_or(|at| at.elapsed() >= every)
                 && !syncing.swap(true, std::sync::atomic::Ordering::AcqRel)
             {
@@ -704,6 +945,7 @@ impl Scheduler {
             }
             // Triggers too: a slow code host never holds up the queue.
             if let Some(every) = trigger_every
+                && !asleep
                 && last_poll.is_none_or(|at| at.elapsed() >= every)
                 && !polling.swap(true, std::sync::atomic::Ordering::AcqRel)
             {

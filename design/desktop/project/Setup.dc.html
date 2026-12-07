@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · Set up</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 920px; box-sizing: border-box; padding: 40px 24px; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2; display: flex; justify-content: center">
+  <main style="width: 100%; max-width: 860px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#0F6461"></rect><path d="M8 19 L14 8 L20 19 Z" fill="none" stroke="#F7F6F2" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 22px">Ronin</span>
+      </div>
+      <button type="button" onClick="{{toggleProblem}}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px dashed #B9B5AA; background: transparent; color: #5E5B53; font-size: 13px; cursor: pointer">{{problemLabel}}</button>
+    </div>
+
+    <div>
+      <h1 style="margin: 0 0 8px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 36px; line-height: 1.1; letter-spacing: -0.02em">Welcome to Ronin</h1>
+      <p style="margin: 0; font-size: 17px; color: #4A4740; max-width: 640px">Ronin writes the code. You choose the task. Your reviewer approves the result. Pick what you’ll do, and you’re ready.</p>
+    </div>
+
+    <div role="radiogroup" aria-label="What will you do" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px">
+      <sc-for list="{{roles}}" as="r" hint-placeholder-count="2">
+        <button type="button" role="radio" aria-checked="{{r.on}}" onClick="{{r.pick}}" style="{{r.style}}">
+          <span style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+            <span style="font-size: 19px; font-weight: 600">{{r.name}}</span>
+            <span style="{{r.dotStyle}}"></span>
+          </span>
+          <span style="display: block; margin-top: 6px; font-size: 15px; color: #4A4740; line-height: 1.45">{{r.what}}</span>
+        </button>
+      </sc-for>
+    </div>
+
+    <section aria-label="What Ronin found" style="padding: 20px 22px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8; display: flex; flex-direction: column; gap: 4px">
+      <h2 style="margin: 0 0 8px; font-size: 16px; font-weight: 600">Ronin checked this computer for you</h2>
+      <sc-for list="{{checks}}" as="c" hint-placeholder-count="4">
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid #EFEDE6">
+          <span style="{{c.markStyle}}">{{c.mark}}</span>
+          <div style="flex: 1 1 320px; min-width: 0">
+            <p style="margin: 0; font-size: 15px; font-weight: 600">{{c.title}}</p>
+            <p style="margin: 2px 0 0; font-size: 14px; color: #5E5B53">{{c.detail}}</p>
+          </div>
+          <sc-if value="{{c.fix}}" hint-placeholder-val="{{ false }}">
+            <button type="button" onClick="{{c.act}}" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">{{c.actLabel}}</button>
+          </sc-if>
+          <sc-if value="{{c.later}}" hint-placeholder-val="{{ false }}">
+            <button type="button" onClick="{{c.skip}}" style="min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; text-decoration: underline; cursor: pointer">Later</button>
+          </sc-if>
+          <sc-if value="{{c.change}}" hint-placeholder-val="{{ false }}">
+            <button type="button" onClick="{{c.act}}" style="min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">{{c.actLabel}}</button>
+          </sc-if>
+        </div>
+      </sc-for>
+
+      <sc-if value="{{engineOpen}}" hint-placeholder-val="{{ false }}">
+        <div role="radiogroup" aria-label="Who writes the code" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 4px 0 8px">
+          <sc-for list="{{engines}}" as="e" hint-placeholder-count="3">
+            <button type="button" role="radio" aria-checked="{{e.on}}" onClick="{{e.pick}}" style="{{e.style}}">
+              <span style="display: block; font-size: 15px; font-weight: 600; margin-bottom: 4px">{{e.name}}</span>
+              <span style="display: block; font-size: 13px; color: #4A4740; margin-bottom: 8px">{{e.what}}</span>
+              <span style="{{e.tagStyle}}">{{e.tag}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 6px 0 0; font-size: 14px; color: #5E5B53">Can’t do it yourself? <a href="Setup.dc.html">Send this list to your reviewer</a>. Anything left can be added later in Settings → Connections.</p>
+      </sc-if>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <p style="margin: 0; font-size: 14px; color: #5E5B53; max-width: 460px">Nothing is posted or changed on GitHub during setup. You can change any of this later in Settings.</p>
+      <sc-if value="{{ready}}" hint-placeholder-val="{{ false }}">
+        <a href="{{startHref}}" style="display: inline-flex; align-items: center; min-height: 52px; padding: 0 32px; border-radius: 12px; background: #1C1B19; color: #FFFFFF; text-decoration: none; font-size: 17px; font-weight: 600">Start</a>
+      </sc-if>
+      <sc-if value="{{notReady}}" hint-placeholder-val="{{ true }}">
+        <span style="display: inline-flex; align-items: center; min-height: 52px; padding: 0 24px; border-radius: 12px; background: #E4E1D8; color: #5E5B53; font-size: 16px; font-weight: 600">{{waitLabel}}</span>
+      </sc-if>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":920}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { role: null, problem: false, signedIn: false, later: false, engineOpen: false, engine: 'copilot' };
+  }
+  renderVals() {
+    const s = this.state;
+    const roles = [
+      { id: 'operator', name: 'I start tasks', what: 'Each morning you see your tasks, press one button, and answer Ronin’s questions. No code.' },
+      { id: 'reviewer', name: 'I review work', what: 'You check what Ronin made and approve it, usually in a few minutes per task.' }
+    ];
+    const engines = [
+      { id: 'copilot', name: 'GitHub Copilot', what: 'Signed in on this computer. Fast and accurate.', tag: 'Recommended', ok: true },
+      { id: 'claude', name: 'Claude Code', what: 'Installed, but this account can’t use it yet.', tag: 'Ask your reviewer', ok: false },
+      { id: 'local', name: 'Model on this computer', what: 'Private and free, but slow here: 5 to 20 minutes a step.', tag: 'Questions only', ok: true }
+    ];
+    const engine = engines.find((e) => e.id === s.engine);
+    const githubOk = !s.problem || s.signedIn;
+    const ok = { mark: '✓', markStyle: 'flex: 0 0 28px; height: 28px; border-radius: 99px; background: #E3F1EF; color: #0A4644; display: flex; align-items: center; justify-content: center; font-weight: 600' };
+    const warn = { mark: '!', markStyle: 'flex: 0 0 28px; height: 28px; border-radius: 99px; background: #FDF3E7; color: #8A3F06; display: flex; align-items: center; justify-content: center; font-weight: 700' };
+    const checks = [
+      githubOk
+        ? { ...ok, title: 'Your tasks: connected to GitHub', detail: 'Ronin will show the issues assigned to you in Supplier Onboarding service.', fix: false, change: false, later: false }
+        : { ...warn, title: 'Your tasks: GitHub isn’t signed in yet', detail: s.later ? 'Skipped for now. Ronin installs with everything else; connect GitHub any time in Settings → Connections.' : 'One click opens GitHub in your browser. Or skip it: Ronin installs with the rest, and you can connect it later in Settings.', fix: !s.later, later: !s.later, skip: () => this.setState({ later: true }), change: false, actLabel: 'Sign in with GitHub', act: () => this.setState({ signedIn: true }) },
+      { ...ok, title: 'The project works: 70 automatic checks pass', detail: 'Python 3.12 is ready, and files are checked out exactly as stored.', fix: false, change: false, later: false },
+      { ...ok, title: 'Who writes the code: ' + engine.name, detail: engine.what, fix: false, change: true, later: false, actLabel: s.engineOpen ? 'Done' : 'Change', act: () => this.setState({ engineOpen: !s.engineOpen }) },
+      { ...ok, title: 'You’ll get a notification when Ronin needs you', detail: 'Only for a question or a finished task, never while it works.', fix: false, change: false, later: false }
+    ];
+    const ready = !!s.role;
+    return {
+      problem: s.problem,
+      problemLabel: s.problem ? 'Prototype: everything found' : 'Prototype: show a missing sign-in',
+      toggleProblem: () => this.setState({ problem: !s.problem, signedIn: false, later: false }),
+      roles: roles.map((r) => {
+        const on = s.role === r.id;
+        return {
+          ...r,
+          on: on ? 'true' : 'false',
+          pick: () => this.setState({ role: r.id }),
+          style: 'text-align: left; padding: 20px; border-radius: 14px; cursor: pointer; color: #1C1B19; background: ' + (on ? '#E3F1EF' : '#FFFFFF') + '; border: 2px solid ' + (on ? '#0F6461' : '#E4E1D8'),
+          dotStyle: 'flex: 0 0 20px; height: 20px; border-radius: 99px; box-sizing: border-box; border: ' + (on ? '6px solid #0F6461' : '2px solid #B9B5AA') + '; background: #FFFFFF'
+        };
+      }),
+      checks,
+      engineOpen: s.engineOpen,
+      engines: engines.map((e) => {
+        const on = s.engine === e.id;
+        return {
+          ...e,
+          on: on ? 'true' : 'false',
+          pick: () => this.setState({ engine: e.id }),
+          style: 'text-align: left; padding: 14px; border-radius: 12px; cursor: pointer; color: #1C1B19; background: ' + (on ? '#E3F1EF' : '#FFFFFF') + '; border: 2px solid ' + (on ? '#0F6461' : '#E4E1D8'),
+          tagStyle: 'display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; background: ' + (e.ok ? '#EFEDE6' : '#FDF3E7') + '; color: ' + (e.ok ? '#3F3C35' : '#8A3F06')
+        };
+      }),
+      ready,
+      notReady: !ready,
+      waitLabel: 'Pick what you’ll do to start',
+      startHref: s.role === 'reviewer' ? 'Review.dc.html' : 'Main.dc.html'
+    };
+  }
+}
+</script>
+</body>
+</html>

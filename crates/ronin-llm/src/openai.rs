@@ -90,6 +90,41 @@ pub struct OpenAiLlm {
     config: OpenAiConfig,
 }
 
+/// How long a model on this computer may take for one answer, when `[llm.openai.http]` is not
+/// set: a 7B model on a laptop CPU can need well over the 300 s a hosted API gets.
+pub const LOCAL_TIMEOUT_SECS: u64 = 1800;
+
+/// Is `base_url` a server on this computer (Ollama, LM Studio, llama.cpp…)?
+pub fn is_local_server(base_url: &str) -> bool {
+    let rest = base_url.split_once("://").map_or(base_url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = if let Some(bracketed) = host.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        host.split(':').next().unwrap_or_default()
+    };
+    let host = host.to_ascii_lowercase();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// A local server whose `[llm.openai.http]` was left at the hosted-API default gets a long
+/// timeout and no retries: a retry after a timeout makes the model start the whole prompt again,
+/// and on a slow machine the attempts add up to the timeout times four.
+fn local_http(config: &OpenAiConfig) -> HttpConfig {
+    if is_local_server(&config.base_url) && config.http == OpenAiConfig::default().http {
+        HttpConfig {
+            timeout_secs: LOCAL_TIMEOUT_SECS,
+            max_retries: 0,
+            ..config.http.clone()
+        }
+    } else {
+        config.http.clone()
+    }
+}
+
 impl OpenAiLlm {
     /// `api_key` may be empty only for a server that needs none (`allow_unpriced` local setups).
     pub fn new(config: OpenAiConfig, api_key: Option<Secret>) -> Result<Self> {
@@ -117,7 +152,7 @@ impl OpenAiLlm {
         if let Some(project) = &config.project {
             headers.push(("openai-project", project));
         }
-        let api = HttpClient::with_headers("openai", &config.base_url, auth, config.http.clone(), &headers)?;
+        let api = HttpClient::with_headers("openai", &config.base_url, auth, local_http(&config), &headers)?;
         let llm = Self { api, config };
         llm.price(&llm.config.model)?;
         Ok(llm)
@@ -417,6 +452,53 @@ impl LlmProvider for OpenAiLlm {
 
     fn embedding_dimensions(&self) -> usize {
         self.config.embedding_dimensions
+    }
+}
+
+#[cfg(test)]
+mod local_server_tests {
+    use super::*;
+
+    #[test]
+    fn servers_on_this_computer_are_recognised() {
+        for url in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:1234/v1",
+            "http://[::1]:8080/v1",
+            "http://LOCALHOST/v1",
+            "http://ollama.localhost/v1",
+        ] {
+            assert!(is_local_server(url), "{url}");
+        }
+        for url in [
+            "https://api.openai.com/v1",
+            "https://localhost.example.com/v1",
+            "http://10.0.0.5:11434/v1",
+            "https://user@127.example.org/v1",
+        ] {
+            assert!(!is_local_server(url), "{url}");
+        }
+    }
+
+    /// The local defaults apply only when the user left `[llm.openai.http]` alone.
+    #[test]
+    fn local_servers_wait_long_and_do_not_retry_unless_configured() {
+        let mut config = OpenAiConfig {
+            base_url: "http://localhost:11434/v1".into(),
+            model: "qwen2.5:7b".into(),
+            ..OpenAiConfig::default()
+        };
+        let http = local_http(&config);
+        assert_eq!((http.timeout_secs, http.max_retries), (LOCAL_TIMEOUT_SECS, 0));
+
+        config.http.timeout_secs = 120;
+        assert_eq!(local_http(&config).timeout_secs, 120, "the user's setting wins");
+
+        let hosted = OpenAiConfig {
+            model: "gpt-4.1".into(),
+            ..OpenAiConfig::default()
+        };
+        assert_eq!(local_http(&hosted), hosted.http, "hosted APIs keep their defaults");
     }
 }
 

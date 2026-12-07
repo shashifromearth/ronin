@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs ronin from a GitHub release on Linux or macOS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/your-org/ronin/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/shashifromearth/ronin/main/install.sh | sh
 #   sh install.sh [--version v0.2.0] [--dir ~/bin] [--no-setup]
 #
 # Picks the build for this OS and CPU, checks its SHA-256 against the release's SHA256SUMS
@@ -15,7 +15,7 @@
 # holding the files).
 set -eu
 
-REPO="${RONIN_REPO:-your-org/ronin}"
+REPO="${RONIN_REPO:-shashifromearth/ronin}"
 VERSION="${RONIN_VERSION:-latest}"
 DIR="${RONIN_INSTALL_DIR:-$HOME/.local/bin}"
 BASE="${RONIN_DOWNLOAD_BASE:-}"

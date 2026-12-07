@@ -20,6 +20,7 @@ const TOKEN: &str = "test-token-0123456789";
 struct Harness {
     kit: MockKit,
     app: axum::Router,
+    scheduler: Arc<Scheduler>,
 }
 
 fn harness(token: Option<&str>) -> Harness {
@@ -36,7 +37,8 @@ fn harness(token: Option<&str>) -> Harness {
     };
     Harness {
         kit,
-        app: router(ApiState::new(scheduler, config, true)),
+        app: router(ApiState::new(Arc::clone(&scheduler), config, true)),
+        scheduler,
     }
 }
 
@@ -382,4 +384,265 @@ async fn history_and_timeline_show_how_a_task_went() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = h.call("GET", "/api/tasks/NOPE-1/timeline", None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_reviewer_marks_a_draft_pr_ready_under_their_name() {
+    use ronin_core::audit::AuditAction;
+    use ronin_core::repo::{RepoRef, ScmKind};
+    use ronin_core::traits::scm::PrState;
+    let h = harness(Some(TOKEN));
+    let repo = RepoRef::new(ScmKind::GitHub, "acme", "api");
+    let pr = ronin_core::mock::MockScm::pull_request(&repo, 7, "ronin/fix/login", "Fix login", PrState::Draft);
+    h.kit.scm.add_pull_request(pr.clone());
+
+    let body = json!({ "pr": pr.url, "by": "ravi" });
+    let (status, _) = h.call("POST", "/api/prs/ready", Some(body.clone()), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = h
+        .call(
+            "POST",
+            "/api/prs/ready",
+            Some(json!({ "pr": pr.url, "by": " " })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, done) = h.call("POST", "/api/prs/ready", Some(body.clone()), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["changed"], true);
+    assert_eq!(done["pull_request"]["state"], "open");
+    let marked: Vec<_> = h
+        .kit
+        .store
+        .list_audit(0, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.entry.action == AuditAction::PrMarkedReady)
+        .collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].entry.subject, pr.url);
+
+    // Twice is harmless: already open, nothing changes and nothing more is recorded.
+    let (status, again) = h.call("POST", "/api/prs/ready", Some(body), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again["changed"], false);
+}
+
+#[tokio::test]
+async fn a_run_planned_for_later_waits_until_someone_starts_it_now() {
+    use ronin_core::audit::{Actor, AuditAction};
+    let h = harness(Some(TOKEN));
+    h.kit
+        .store
+        .upsert_task(&sample_task("PROJ-42", "Add login rate limit"))
+        .await
+        .unwrap();
+    let later = chrono::Utc::now() + chrono::Duration::hours(2);
+    let (status, run) = h
+        .call(
+            "POST",
+            "/api/runs",
+            Some(json!({ "task": "PROJ-42", "mode": "status_reporter", "dry_run": true, "start_at": later })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    assert_eq!(run["state"], "queued");
+    assert!(run["start_at"].is_string(), "{run}");
+    let id = run["id"].as_str().unwrap().to_string();
+    assert!(h.scheduler.tick().await.unwrap().is_empty(), "not due yet");
+
+    let too_far = chrono::Utc::now() + chrono::Duration::days(200);
+    let (status, _) = h
+        .call(
+            "POST",
+            "/api/runs",
+            Some(json!({ "task": "PROJ-42", "mode": "status_reporter", "start_at": too_far })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let plan = format!("/api/runs/{id}/plan");
+    let (status, _) = h.call("POST", &plan, Some(json!({ "by": "ravi" })), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = h.call("POST", &plan, Some(json!({ "by": "" })), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, now) = h
+        .call(
+            "POST",
+            &plan,
+            Some(json!({ "by": "ravi", "start_at": null })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert!(now.get("start_at").is_none(), "{now}");
+    let planned: Vec<_> = h
+        .kit
+        .store
+        .list_audit(0, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.entry.action == AuditAction::RunPlanned)
+        .collect();
+    assert_eq!(planned.len(), 1);
+    assert_eq!(planned[0].entry.actor, Actor::Human { id: "ravi".into() });
+    assert_eq!(h.scheduler.tick().await.unwrap().len(), 1, "due now");
+
+    // Started: its time can no longer change.
+    let (status, _) = h
+        .call(
+            "POST",
+            &plan,
+            Some(json!({ "by": "ravi", "start_at": later })),
+            Some(TOKEN),
+        )
+        .await;
+    assert!(status.is_client_error());
+}
+
+#[tokio::test]
+async fn the_event_stream_announces_each_change_as_it_happens() {
+    let h = harness(Some(TOKEN));
+    h.kit
+        .store
+        .upsert_task(&sample_task("PROJ-42", "Add login rate limit"))
+        .await
+        .unwrap();
+    let request = Request::builder()
+        .uri("/api/events")
+        .header("host", "127.0.0.1:7878")
+        .body(Body::empty())
+        .unwrap();
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let mut body = response.into_body();
+
+    let (status, run) = h
+        .call(
+            "POST",
+            "/api/runs",
+            Some(json!({ "task": "PROJ-42", "mode": "status_reporter", "dry_run": true })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut seen = String::new();
+    while !seen.contains(&format!("\"id\":\"{}\"", run["id"].as_str().unwrap())) {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+            .await
+            .expect("an event within 5 s")
+            .unwrap()
+            .unwrap();
+        if let Ok(data) = frame.into_data() {
+            seen.push_str(&String::from_utf8_lossy(&data));
+        }
+    }
+    assert!(seen.contains("event: change"), "{seen}");
+    assert!(seen.contains("\"what\":\"run\""), "{seen}");
+    assert!(seen.contains("\"state\":\"queued\""), "{seen}");
+}
+
+#[tokio::test]
+async fn autopilot_is_turned_on_and_off_over_the_api_under_a_name() {
+    let h = harness(Some(TOKEN));
+    let (status, off) = h.call("GET", "/api/autopilot", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    assert_eq!(off["on"], false);
+    assert_eq!(off["settings"]["every_mins"], 30);
+
+    let on = json!({ "on": true, "by": "asha", "every_mins": 60, "assignee": "asha" });
+    let (status, _) = h.call("POST", "/api/autopilot", Some(on.clone()), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = h
+        .call(
+            "POST",
+            "/api/autopilot",
+            Some(json!({ "on": true, "by": "asha", "every_mins": 5 })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "every 5 minutes is too often");
+
+    let (status, now) = h.call("POST", "/api/autopilot", Some(on), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(now["on"], true);
+    assert_eq!(now["by"], "asha");
+    assert_eq!(now["settings"]["every_mins"], 60);
+    assert_eq!(now["settings"]["assignee"], "asha");
+    assert_eq!(now["settings"]["tracker"], "jira", "the default tracker");
+    assert!(now["settings"]["until"].is_null(), "until turned off");
+
+    let (status, off) = h
+        .call(
+            "POST",
+            "/api/autopilot",
+            Some(json!({ "on": false, "by": "asha" })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(off["on"], false);
+    assert_eq!(off["doing"], "Autopilot is off.");
+}
+
+#[tokio::test]
+async fn ronin_is_put_to_sleep_and_woken_over_the_api() {
+    let h = harness(Some(TOKEN));
+    let (status, awake) = h.call("GET", "/api/sleep", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{awake}");
+    assert_eq!(awake["asleep"], false);
+
+    let until = (chrono::Utc::now() + chrono::Duration::hours(12)).to_rfc3339();
+    let body = json!({ "asleep": true, "by": "asha", "until": until });
+    let (status, _) = h.call("POST", "/api/sleep", Some(body.clone()), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, asleep) = h.call("POST", "/api/sleep", Some(body), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{asleep}");
+    assert_eq!(asleep["asleep"], true);
+    assert_eq!(asleep["by"], "asha");
+    assert!(asleep["until"].is_string());
+
+    let past = json!({ "asleep": true, "by": "asha", "until": "2020-01-01T00:00:00Z" });
+    let (status, _) = h.call("POST", "/api/sleep", Some(past), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a wake-up time in the past");
+
+    let (status, woke) = h
+        .call(
+            "POST",
+            "/api/sleep",
+            Some(json!({ "asleep": false, "by": "asha" })),
+            Some(TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(woke["asleep"], false);
+}
+
+#[tokio::test]
+async fn autopilot_working_hours_are_set_and_cleared_over_the_api() {
+    let h = harness(Some(TOKEN));
+    let on = json!({ "on": true, "by": "asha", "assignee": "asha", "hours": "08:00-20:00", "weekdays_only": true });
+    let (status, now) = h.call("POST", "/api/autopilot", Some(on), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(now["settings"]["hours"]["from"], "08:00");
+    assert_eq!(now["settings"]["weekdays_only"], true);
+
+    let keep = json!({ "on": true, "by": "asha", "every_mins": 60 });
+    let (_, kept) = h.call("POST", "/api/autopilot", Some(keep), Some(TOKEN)).await;
+    assert_eq!(kept["settings"]["hours"]["to"], "20:00", "absent: kept");
+
+    let clear = json!({ "on": true, "by": "asha", "hours": "", "weekdays_only": false });
+    let (_, cleared) = h.call("POST", "/api/autopilot", Some(clear), Some(TOKEN)).await;
+    assert!(cleared["settings"]["hours"].is_null(), "around the clock");
+
+    let bad = json!({ "on": true, "by": "asha", "hours": "late" });
+    let (status, _) = h.call("POST", "/api/autopilot", Some(bad), Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

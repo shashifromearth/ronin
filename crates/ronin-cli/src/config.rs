@@ -490,6 +490,9 @@ model = "gpt-4.1"
 # base_url = "https://api.openai.com/v1"   # any OpenAI-compatible server works
 # embedding_model = "text-embedding-3-small"
 # embedding_dimensions = 1536
+# [llm.openai.http]          # how long one answer may take, and retries on errors
+# timeout_secs = 300         # a server on this computer (localhost) defaults to 1800
+# max_retries = 3            # … and to 0: a retry makes a local model start the prompt again
 [llm.openai.pricing."gpt-4.1"]
 input_per_mtok = 2.0
 output_per_mtok = 8.0

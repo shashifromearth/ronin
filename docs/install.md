@@ -8,13 +8,13 @@ it can on your computer and shows the result on one screen. Most people press En
 **Linux and macOS**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/your-org/ronin/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/shashifromearth/ronin/main/install.sh | sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/your-org/ronin/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/shashifromearth/ronin/main/install.ps1 | iex
 ```
 
 Both scripts:
@@ -49,7 +49,7 @@ Prebuilt binaries:
 | macOS | Intel, Apple silicon |
 | Windows | x86_64 (Windows on Arm runs it under emulation) |
 
-**From source.** Needs Rust 1.88 or newer, plus git:
+**From source.** Needs Rust 1.89 or newer, plus git:
 
 ```sh
 cargo install --locked --path crates/ronin-cli    # from a checkout
@@ -280,8 +280,8 @@ To uninstall:
 3. Read the draft and publish it. The install scripts serve `releases/latest`, so nobody gets
    the new version before you publish.
 
-Before the first release, replace `your-org/ronin` with the real repository in `install.sh`,
-`install.ps1`, this page and the README (or set `RONIN_REPO`).
+The install scripts download from `shashifromearth/ronin`. To install from a fork, set
+`RONIN_REPO` to `owner/name` first.
 
 ## Limits
 

@@ -21,6 +21,7 @@ use crate::ids::{RunId, TaskId};
 use crate::mode::ModeKind;
 use crate::run::{Run, RunState, Step, StepStatus};
 use crate::task::{Task, TaskKind, TaskStatus, TrackerKind};
+use crate::traits::scm::FileChange;
 use crate::traits::store::{ArtifactFilter, NoSqlStore, RunFilter, TaskFilter};
 use crate::{Result, RoninError};
 
@@ -128,6 +129,9 @@ pub struct RunSummary {
     pub attempt: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<String>,
+    /// Planned for later: it starts no earlier than this (`Run::start_at`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,
@@ -148,6 +152,9 @@ pub struct RunSummary {
     /// The branch it pushed, when it pushed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The files its last commit holds, when the commit recorded them (older runs did not).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileChange>,
 }
 
 str_enum! {
@@ -513,6 +520,14 @@ pub fn run_events(run: &Run, steps: &[Step], artifacts: &[Artifact], audit: &[&A
         ),
     );
     queued.detail = run.ask.clone().unwrap_or_default();
+    // Planned when it was queued (a later change of time is its own event).
+    if audit
+        .iter()
+        .find(|e| e.action == AuditAction::RunQueued)
+        .is_some_and(|e| e.details.get("start_at").is_some())
+    {
+        queued.title.push_str(", planned to start later");
+    }
     if let Some(actor) = queued_by {
         queued.actor = actor;
     }
@@ -851,6 +866,20 @@ pub fn run_events(run: &Run, steps: &[Step], artifacts: &[Artifact], audit: &[&A
                 e.link = Some(text(d, "url")).filter(|u| !u.is_empty());
                 out.push(e);
             }
+            AuditAction::RunPlanned => {
+                let at = text(d, "start_at");
+                out.push(mk(
+                    Phase::Queue,
+                    EventKind::State,
+                    EventStatus::Info,
+                    if at.is_empty() {
+                        "Set to start now".into()
+                    } else {
+                        "Planned to start later".into()
+                    },
+                    at,
+                ));
+            }
             _ => {}
         }
     }
@@ -920,6 +949,13 @@ pub fn summarize(run: &Run, events: &[TimelineEvent], audit: &[&AuditEntry]) -> 
         .rev()
         .find(|e| e.action == AuditAction::BranchPushed)
         .map(|e| e.subject.clone());
+    let files = audit
+        .iter()
+        .rev()
+        .find(|e| e.action == AuditAction::CommitCreated)
+        .and_then(|e| e.details.get("changed"))
+        .and_then(|v| serde_json::from_value::<Vec<FileChange>>(v.clone()).ok())
+        .unwrap_or_default();
     RunSummary {
         id: run.id,
         mode: run.mode,
@@ -927,6 +963,7 @@ pub fn summarize(run: &Run, events: &[TimelineEvent], audit: &[&AuditEntry]) -> 
         dry_run: run.dry_run,
         attempt: run.attempt,
         ask: run.ask.clone(),
+        start_at: run.start_at,
         created_at: run.created_at,
         started_at: run.started_at,
         finished_at: run.finished_at,
@@ -942,6 +979,7 @@ pub fn summarize(run: &Run, events: &[TimelineEvent], audit: &[&AuditEntry]) -> 
         phases: phase_spans(events),
         pr: pr_info(audit),
         branch,
+        files,
     }
 }
 
@@ -1260,6 +1298,13 @@ mod tests {
             ),
             entry(
                 &run,
+                AuditAction::CommitCreated,
+                "ronin/proj-1",
+                json!({"commit": "abc", "header": "fix: it", "files": 1,
+                       "changed": [{"path": "src/lib.rs", "kind": "modified", "insertions": 3, "deletions": 1}]}),
+            ),
+            entry(
+                &run,
                 AuditAction::BranchPushed,
                 "ronin/proj-1",
                 json!({"repo": "acme/api"}),
@@ -1322,6 +1367,8 @@ please",
         assert_eq!(t.runs.len(), 1);
         let summary = &t.runs[0];
         assert_eq!(summary.branch.as_deref(), Some("ronin/proj-1"));
+        let files: Vec<(&str, u32)> = summary.files.iter().map(|f| (f.path.as_str(), f.insertions)).collect();
+        assert_eq!(files, [("src/lib.rs", 3)]);
         let pr = summary.pr.as_ref().expect("a PR");
         assert_eq!((pr.number, pr.state.as_str()), (7, "draft"));
 

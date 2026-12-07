@@ -206,7 +206,7 @@ pub struct AzureRemote {
 }
 
 /// A CLI whose sign-in Ronin can reuse.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct CliState {
     pub installed: bool,
     pub signed_in: bool,
@@ -596,6 +596,50 @@ pub async fn detect(secrets: &Secrets) -> Result<Detected> {
         interactive: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
         cwd,
     })
+}
+
+/// What `ronin setup --detect` prints: the sign-ins, keys, agents and models found, for a window
+/// (the desktop app's first-launch screen and Settings) to show. Secret values never appear, only
+/// where each is set; neither do the git email or the computer's name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Found {
+    /// The config Ronin reads from any folder, when it exists: none means first run.
+    pub config: Option<PathBuf>,
+    pub github_cli: CliState,
+    pub azure_cli: CliState,
+    /// Coding agents on PATH, by engine name.
+    pub agents: Vec<&'static str>,
+    /// Secret name to where it is set (`OS keyring`, `environment (…)`).
+    pub secrets: BTreeMap<String, String>,
+    /// Models a local Ollama serves.
+    pub ollama: Vec<String>,
+    /// `winget` or `brew`, when one can install the GitHub or Azure CLI.
+    pub package_manager: Option<&'static str>,
+    pub claude_app: bool,
+    /// The sign-in name on this computer.
+    pub os_user: Option<String>,
+    /// `git config user.name`.
+    pub git_name: Option<String>,
+}
+
+impl From<&Detected> for Found {
+    fn from(d: &Detected) -> Self {
+        Self {
+            config: d.user_config.clone().filter(|p| p.is_file()),
+            github_cli: d.gh,
+            azure_cli: d.az,
+            agents: d.agents.clone(),
+            secrets: d.set_secrets.clone(),
+            ollama: d.ollama.clone(),
+            package_manager: d.package_manager.map(|m| match m {
+                PackageManager::Winget => "winget",
+                PackageManager::Brew => "brew",
+            }),
+            claude_app: d.claude_app,
+            os_user: d.identity.os_user.clone(),
+            git_name: d.identity.name.clone(),
+        }
+    }
 }
 
 // ---- the proposal ------------------------------------------------------------------------------
@@ -2337,6 +2381,25 @@ mod tests {
             self.ran.push(command.join(" "));
             self.works
         }
+    }
+
+    #[test]
+    fn found_leaves_out_the_email_and_the_computer_name() {
+        let mut d = detected(None, &["copilot"]);
+        d.identity = Identity {
+            name: Some("Asha".into()),
+            email: Some("asha@example.com".into()),
+            os_user: Some("asha".into()),
+            host: Some("ASHA-PC".into()),
+        };
+        d.set_secrets.insert("github_token".into(), "OS keyring".into());
+        let json = serde_json::to_string(&Found::from(&d)).unwrap();
+        assert!(json.contains(r#""agents":["copilot"]"#), "{json}");
+        assert!(json.contains(r#""github_token":"OS keyring""#), "{json}");
+        assert!(
+            !json.contains("asha@example.com") && !json.contains("ASHA-PC"),
+            "{json}"
+        );
     }
 
     fn detected(repo: Option<RepoGuess>, agents: &[&'static str]) -> Detected {

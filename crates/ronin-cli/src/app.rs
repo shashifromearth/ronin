@@ -395,7 +395,12 @@ impl App {
                 ModeKind::Triage => Arc::new(TriageMode::new().with_config(modes.triage.clone())),
             })
         });
-        let mut scheduler = Scheduler::new(services.clone(), resolver, config.scheduler.clone());
+        // Run locks live next to the state, so `serve` and `run --wait` on one machine see each
+        // other's live runs.
+        let mut scheduler = Scheduler::new(services.clone(), resolver, config.scheduler.clone())
+            .with_run_locks(loaded.data_dir().join("locks"))
+            .with_autopilot(loaded.data_dir().join("autopilot.json"))
+            .with_sleep(loaded.data_dir().join("sleep.json"));
         if !trigger_sources.is_empty() {
             let triggers = config.triggers.to_config(&config.budget)?;
             scheduler = scheduler.with_triggers(Triggers::new(trigger_sources, triggers));

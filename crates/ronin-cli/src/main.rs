@@ -28,7 +28,7 @@ use ronin_core::draft::{Draft, DraftStatus, DraftTarget};
 use ronin_core::ids::{DraftId, RunId};
 use ronin_core::mode::ModeKind;
 use ronin_core::policy::{Approval, SendPolicy};
-use ronin_core::repo::{RepoRef, ScmKind};
+use ronin_core::repo::ScmKind;
 use ronin_core::run::{Run, RunState};
 use ronin_core::secret::{Secret, SecretStore};
 use ronin_core::task::{TaskQuery, TaskStatus, TrackerKind};
@@ -76,6 +76,10 @@ enum Command {
         /// Take the proposal without a question; missing keys are listed to set later.
         #[arg(long, short = 'y')]
         yes: bool,
+        /// Only print what was found (sign-ins, keys, agents, models) and write nothing. For the
+        /// desktop app; with --json, as JSON.
+        #[arg(long, hide = true, conflicts_with = "yes")]
+        detect: bool,
     },
     /// Write the full commented config.toml template here and create the data directory.
     Init {
@@ -113,6 +117,10 @@ enum Command {
         /// Serve the API only; another process runs the queue.
         #[arg(long, requires = "api")]
         no_scheduler: bool,
+        /// Stop (gracefully) when stdin closes: for an app that starts Ronin and holds its stdin,
+        /// so Ronin never outlives it, crash included.
+        #[arg(long, hide = true)]
+        exit_with_stdin: bool,
     },
     /// Terminal UI: watch runs, approve and send drafts.
     Tui {
@@ -126,6 +134,23 @@ enum Command {
     /// Labels and comments on GitHub that queue runs (`ronin:fix`, `/ronin fix`).
     #[command(subcommand)]
     Triggers(TriggersCmd),
+    /// Autopilot: work through the tasks assigned to you, one after another, while you're away.
+    /// Draft PRs only, as always. Runs inside `ronin serve` (or Ronin Desktop).
+    #[command(subcommand)]
+    Autopilot(AutopilotCmd),
+    /// Put Ronin to sleep: nothing starts (queued, planned, Autopilot) and nothing is polled until
+    /// it wakes, at --until or with `ronin wake`. The run working now finishes, unless
+    /// --stop-current (it goes back to the queue and carries on after waking).
+    Sleep {
+        /// Wake up at this local time (`09:00` is the next 09:00, `2026-12-08 09:00`, RFC 3339).
+        /// Default: until woken.
+        #[arg(long, value_name = "TIME")]
+        until: Option<String>,
+        #[arg(long)]
+        stop_current: bool,
+    },
+    /// Wake Ronin up: queued and planned runs start again, Autopilot carries on.
+    Wake,
     /// What this install uses: model, trackers, engine, where each key comes from, and which
     /// optional parts are on. Reads only (`ronin config check` tries the connections).
     Status,
@@ -265,6 +290,10 @@ struct RunArgs {
     /// Run it here and now, and print the status card. Otherwise `ronin serve` picks it up.
     #[arg(long)]
     wait: bool,
+    /// Start no earlier than this local time: `15:00` (today, or tomorrow once it has passed),
+    /// `2026-12-24 09:30`, or RFC 3339. `ronin serve` starts it then, or as soon as it runs again.
+    #[arg(long, value_name = "TIME", conflicts_with = "wait")]
+    at: Option<String>,
     /// Re-fetch the task from its tracker first.
     #[arg(long)]
     refresh: bool,
@@ -351,6 +380,53 @@ enum PrCmd {
     /// what changed (ready, checks, review, merged, closed) on the task timelines. `ronin serve`
     /// does this on its own every `scheduler.pr_sync_secs`.
     Sync,
+}
+
+#[derive(Debug, Subcommand)]
+enum AutopilotCmd {
+    /// Turn it on (or change its settings while on). It keeps working until turned off.
+    On {
+        /// How often to check for tasks while idle: 15m, 30m, 1h, 2h… (15 minutes to 12 hours).
+        /// It also checks right after each task.
+        #[arg(long, value_name = "DURATION")]
+        every: Option<String>,
+        /// Turn off at this local time (`2026-12-14 18:00`, `18:00`, RFC 3339). Default: never.
+        #[arg(long, value_name = "TIME")]
+        until: Option<String>,
+        /// Tasks a day at most.
+        #[arg(long, value_name = "N")]
+        max_tasks: Option<u32>,
+        /// Cost a day at most, in USD.
+        #[arg(long, value_name = "USD")]
+        max_cost: Option<f64>,
+        /// Runs per task before leaving it for a person.
+        #[arg(long, value_name = "N")]
+        max_tries: Option<u32>,
+        /// Only tasks with this label.
+        #[arg(long, value_name = "LABEL")]
+        only_label: Option<String>,
+        /// Whose tasks, as the tracker names them [default: [ronin] actor, else the OS user].
+        #[arg(long, value_name = "NAME")]
+        assignee: Option<String>,
+        #[arg(long)]
+        tracker: Option<TrackerKind>,
+        /// Start tasks only between these local times: `08:00-20:00` (`any`: around the clock).
+        #[arg(long, value_name = "FROM-TO")]
+        hours: Option<String>,
+        /// Start tasks only Monday to Friday.
+        #[arg(long, conflicts_with = "every_day")]
+        weekdays: bool,
+        /// Start tasks any day of the week (undoes --weekdays).
+        #[arg(long)]
+        every_day: bool,
+    },
+    /// Turn it off. The task it is on finishes, unless --stop-current.
+    Off {
+        #[arg(long)]
+        stop_current: bool,
+    },
+    /// Where it stands and what it did since it was turned on.
+    Status,
 }
 
 #[derive(Debug, Subcommand)]
@@ -458,7 +534,13 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
     if let Command::Init { force } = cli.command {
         return init(force, &out).map(|()| ExitCode::SUCCESS);
     }
-    if let Command::Setup { yes } = cli.command {
+    if let Command::Setup { detect: true, .. } = cli.command {
+        let store = secrets::Secrets::new(None, true)?;
+        let found = setup::Found::from(&setup::detect(&store).await?);
+        out.emit(&found, || format!("{found:#?}"))?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Setup { yes, .. } = cli.command {
         return setup_cmd(cli.config.as_deref(), yes, &out).await;
     }
     let loaded = config::load(cli.config.as_deref())?;
@@ -498,7 +580,10 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             api,
             bind,
             no_scheduler,
-        } => serve(&app, api, bind, no_scheduler).await.map(|()| ExitCode::SUCCESS),
+            exit_with_stdin,
+        } => serve(&app, api, bind, no_scheduler, exit_with_stdin)
+            .await
+            .map(|()| ExitCode::SUCCESS),
         Command::Tui { actor } => {
             if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
                 return Err(RoninError::invalid_input(
@@ -515,6 +600,16 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
         }
         Command::Audit(cmd) => audit_cmd(&app, cmd, &out).await,
         Command::Triggers(cmd) => triggers_cmd(&app, cmd, &out).await,
+        Command::Autopilot(cmd) => autopilot_cmd(&app, cmd, &out).await,
+        Command::Sleep { until, stop_current } => sleep_cmd(&app, until, stop_current, &out).await,
+        Command::Wake => {
+            let who = app.actor(None)?;
+            let status = app.scheduler.sleep().wake(&app.scheduler, &who).await?;
+            out.emit(&status, || {
+                "Ronin is awake: queued and planned tasks start again.\n".to_string()
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Mcp { read_only } => mcp(&app, read_only).await.map(|()| ExitCode::SUCCESS),
     }
 }
@@ -1233,7 +1328,193 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+// ---- autopilot ---------------------------------------------------------------------------------
+
+/// `--every`: `15m`, `1h`, `90m`, `2h30m` or bare minutes.
+fn minutes(text: &str) -> Result<u32> {
+    let t = text.trim().to_lowercase();
+    let bad = || RoninError::invalid_input(format!("--every `{text}`: use 15m, 30m, 1h or 2h"));
+    if let Ok(m) = t.parse::<u32>() {
+        return Ok(m);
+    }
+    let (hours, rest) = match t.split_once('h') {
+        Some((h, rest)) => (h.trim().parse::<u32>().map_err(|_| bad())?, rest),
+        None => (0, t.as_str()),
+    };
+    let mins = match rest.trim().trim_end_matches("min").trim_end_matches('m') {
+        "" => 0,
+        m => m.trim().parse::<u32>().map_err(|_| bad())?,
+    };
+    Ok(hours * 60 + mins)
+}
+
+fn autopilot_text(s: &ronin_scheduler::AutopilotStatus) -> String {
+    let local = |t: chrono::DateTime<chrono::Utc>| t.with_timezone(&chrono::Local).format("%a %d %b %H:%M").to_string();
+    let mut text = format!("{}\n", s.doing);
+    if s.on {
+        let set = &s.settings;
+        text.push_str(&format!(
+            "On since {} by {}; checks every {} min and after each task; works {}; until {}.\n",
+            s.since.map(local).unwrap_or_default(),
+            s.by.as_deref().unwrap_or("?"),
+            set.every_mins,
+            set.hours_text(),
+            set.until.map_or_else(|| "turned off".to_string(), local)
+        ));
+        text.push_str(&format!(
+            "Today: {} of {} tasks, ${:.2} of ${:.2}.\n",
+            s.today_tasks, set.max_tasks_per_day, s.today_cost_usd, set.max_cost_per_day_usd
+        ));
+    }
+    let r = &s.report;
+    if r.since.is_some() {
+        text.push_str(&format!(
+            "Since {}: {} done, {} stopped, {} skipped, ${:.2}.\n",
+            r.since.map(local).unwrap_or_default(),
+            r.done.len(),
+            r.stopped.len(),
+            r.skipped.len(),
+            r.cost_usd
+        ));
+        for i in &r.done {
+            text.push_str(&format!(
+                "  done     {} {}{}\n",
+                i.task_key,
+                i.title,
+                i.pr_url.as_deref().map(|u| format!("  {u}")).unwrap_or_default()
+            ));
+        }
+        for i in &r.stopped {
+            text.push_str(&format!("  stopped  {} {} ({})\n", i.task_key, i.title, i.state));
+        }
+        for k in &r.skipped {
+            text.push_str(&format!("  skipped  {}: {}\n", k.task_key, k.why));
+        }
+    }
+    text
+}
+
+async fn autopilot_cmd(app: &App, cmd: AutopilotCmd, out: &Out) -> Result<ExitCode> {
+    let scheduler = &app.scheduler;
+    let autopilot = scheduler.autopilot();
+    let status = match cmd {
+        AutopilotCmd::Status => autopilot.status(scheduler).await?,
+        AutopilotCmd::Off { stop_current } => {
+            let who = app.actor(None)?;
+            autopilot.turn_off(scheduler, &who, stop_current).await?
+        }
+        AutopilotCmd::On {
+            every,
+            until,
+            max_tasks,
+            max_cost,
+            max_tries,
+            only_label,
+            assignee,
+            tracker,
+            hours,
+            weekdays,
+            every_day,
+        } => {
+            let who = app.actor(None)?;
+            let current = autopilot.status(scheduler).await?.settings;
+            let hours = match hours.as_deref() {
+                Some(text) => ronin_scheduler::WorkHours::parse(text)?,
+                None => current.hours.clone(),
+            };
+            let weekdays_only = if weekdays {
+                true
+            } else if every_day {
+                false
+            } else {
+                current.weekdays_only
+            };
+            let settings = ronin_scheduler::AutopilotSettings {
+                every_mins: every.as_deref().map(minutes).transpose()?.unwrap_or(current.every_mins),
+                until: until
+                    .as_deref()
+                    .map(|t| start_time(t, chrono::Local::now()))
+                    .transpose()?,
+                max_tasks_per_day: max_tasks.unwrap_or(current.max_tasks_per_day),
+                max_cost_per_day_usd: max_cost.unwrap_or(current.max_cost_per_day_usd),
+                max_tries: max_tries.unwrap_or(current.max_tries),
+                only_label: only_label.or(current.only_label).filter(|l| !l.trim().is_empty()),
+                assignee: Some(assignee.or(current.assignee).unwrap_or_else(|| who.clone())),
+                tracker: tracker.or(current.tracker).or(Some(app.loaded.default_tracker())),
+                hours,
+                weekdays_only,
+                ..current
+            };
+            let status = autopilot.turn_on(scheduler, settings, &who).await?;
+            if !out.json {
+                eprintln!("Autopilot works inside `ronin serve` (or Ronin Desktop): start one if neither is running.");
+            }
+            status
+        }
+    };
+    out.emit(&status, || autopilot_text(&status))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn sleep_cmd(app: &App, until: Option<String>, stop_current: bool, out: &Out) -> Result<ExitCode> {
+    let who = app.actor(None)?;
+    let until = until
+        .as_deref()
+        .map(|t| start_time(t, chrono::Local::now()))
+        .transpose()?;
+    let status = app
+        .scheduler
+        .sleep()
+        .sleep(&app.scheduler, until, &who, stop_current)
+        .await?;
+    out.emit(&status, || {
+        let wake = status.until.map_or_else(
+            || "until woken (`ronin wake`)".to_string(),
+            |u| format!("until {}", u.with_timezone(&chrono::Local).format("%a %d %b %H:%M")),
+        );
+        format!(
+            "Ronin is asleep {wake}. Nothing starts until then; queued and planned tasks wait, and so does Autopilot.\n{}",
+            if stop_current {
+                "The task it was working on goes back to the queue and carries on after waking.\n"
+            } else {
+                "A task it is working on now finishes first.\n"
+            }
+        )
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
 // ---- runs --------------------------------------------------------------------------------------
+
+/// `--at`: `HH:MM` (the next time the clock shows it), `YYYY-MM-DD HH:MM` in local time, or
+/// RFC 3339.
+fn start_time(text: &str, now: chrono::DateTime<chrono::Local>) -> Result<chrono::DateTime<chrono::Utc>> {
+    use chrono::{Local, NaiveDateTime, NaiveTime, TimeZone};
+    let text = text.trim();
+    let bad = || RoninError::invalid_input(format!("--at `{text}`: use 15:00, 2026-12-24 09:30 or RFC 3339"));
+    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Ok(at.with_timezone(&chrono::Utc));
+    }
+    let local = |naive: NaiveDateTime| {
+        Local
+            .from_local_datetime(&naive)
+            .earliest()
+            .map(|at| at.with_timezone(&chrono::Utc))
+            .ok_or_else(bad)
+    };
+    if let Ok(time) = NaiveTime::parse_from_str(text, "%H:%M") {
+        let today = now.date_naive().and_time(time);
+        let at = local(today)?;
+        return if at > now.with_timezone(&chrono::Utc) {
+            Ok(at)
+        } else {
+            local(today + chrono::Duration::days(1))
+        };
+    }
+    NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M")
+        .map_err(|_| bad())
+        .and_then(local)
+}
 
 async fn run_cmd(app: &App, args: RunArgs, out: &Out) -> Result<ExitCode> {
     let tracker = args.tracker.unwrap_or_else(|| app.loaded.default_tracker());
@@ -1252,6 +1533,11 @@ async fn run_cmd(app: &App, args: RunArgs, out: &Out) -> Result<ExitCode> {
     request.dry_run = args.dry_run;
     request.ask = args.ask.filter(|a| !a.trim().is_empty());
     request.reply_to = args.reply_to;
+    request.start_at = args
+        .at
+        .as_deref()
+        .map(|at| start_time(at, chrono::Local::now()))
+        .transpose()?;
     if args.allow_sensitive {
         let who = app.actor(args.actor.as_deref())?;
         request.allow_sensitive = Some(Approval::human(
@@ -1262,8 +1548,11 @@ async fn run_cmd(app: &App, args: RunArgs, out: &Out) -> Result<ExitCode> {
     let run = app.scheduler.enqueue(&task, request).await?;
     if !args.wait {
         out.emit(&run, || {
+            let when = run.start_at.map_or_else(String::new, |at| {
+                format!(", to start at {}", at.with_timezone(&chrono::Local).format("%a %d %b %H:%M"))
+            });
             format!(
-                "Queued run {} ({} for {}, lane {}).\n`ronin serve` will pick it up; follow it with `ronin runs show {}`.",
+                "Queued run {} ({} for {}, lane {}{when}).\n`ronin serve` will pick it up; follow it with `ronin runs show {}`.",
                 run.id, run.mode, run.task_key, run.lane, run.id
             )
         })?;
@@ -1618,49 +1907,16 @@ fn sent_line(d: &Draft) -> String {
 // ---- pull requests -----------------------------------------------------------------------------
 
 /// `https://github.com/acme/api/pull/17`, `acme/api#17`, `github:acme/api#17`.
-fn parse_pr_ref(text: &str) -> Result<(RepoRef, u64)> {
-    let text = text.trim();
-    let invalid = || RoninError::invalid_input(format!("expected a PR URL or owner/repo#N, got `{text}`"));
-    if let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) {
-        let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
-        if let [_host, owner, name, "pull", number, ..] = parts.as_slice() {
-            let number = number.parse().map_err(|_| invalid())?;
-            return Ok((RepoRef::new(ScmKind::GitHub, *owner, *name), number));
-        }
-        return Err(invalid());
-    }
-    let (repo, number) = text.rsplit_once('#').ok_or_else(invalid)?;
-    Ok((repo.parse()?, number.parse().map_err(|_| invalid())?))
-}
-
 async fn mark_ready(app: &App, pr: &str, actor: Option<&str>, out: &Out) -> Result<()> {
     let who = app.actor(actor)?;
-    let (repo, number) = parse_pr_ref(pr)?;
-    let scm = app.services.scm(repo.provider)?;
-    let current = scm.get_pull_request(&repo, number).await?;
-    if !current.is_draft() {
-        return out.emit(&current, || {
-            format!(
-                "{} is already {} (not a draft); nothing to do.",
-                current.url, current.state
-            )
-        });
-    }
-    let approval = Approval::human(who.clone(), Some("ronin pr mark-ready".into()));
-    let ready = scm.mark_ready(&current, &approval).await?;
-    let mut entry = AuditEntry::new(
-        Actor::Human { id: who.clone() },
-        AuditAction::PrMarkedReady,
-        ready.url.clone(),
-    )
-    .with_details(json!({ "number": ready.number, "repo": repo.to_string() }));
-    // On the timeline of the task whose run opened it.
-    if let Some((run, task)) = ronin_scheduler::run_for_pull_request(&app.services, &ready.url).await? {
-        entry = entry.with_run(run).with_task(task);
-    }
-    app.services.store.append(entry).await?;
-    out.emit(&ready, || {
-        format!("{} is ready for review (marked by {who}).", ready.url)
+    let done = ronin_scheduler::mark_ready(&app.services, pr, &who, "ronin pr mark-ready").await?;
+    let pr = &done.pull_request;
+    out.emit(pr, || {
+        if done.changed {
+            format!("{} is ready for review (marked by {who}).", pr.url)
+        } else {
+            format!("{} is already {} (not a draft); nothing to do.", pr.url, pr.state)
+        }
     })
 }
 
@@ -1828,7 +2084,13 @@ async fn mcp(app: &App, read_only: bool) -> Result<()> {
         .await
 }
 
-async fn serve(app: &App, api: bool, bind: Option<std::net::SocketAddr>, no_scheduler: bool) -> Result<()> {
+async fn serve(
+    app: &App,
+    api: bool,
+    bind: Option<std::net::SocketAddr>,
+    no_scheduler: bool,
+    exit_with_stdin: bool,
+) -> Result<()> {
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let stopped = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
         let _ = rx.wait_for(|stop| *stop).await;
@@ -1865,8 +2127,18 @@ async fn serve(app: &App, api: bool, bind: Option<std::net::SocketAddr>, no_sche
         eprintln!("Dashboard: http://{addr}/");
     }
 
+    // The app that started us holds our stdin; when it goes, the pipe closes and we stop.
+    let parent_gone = async {
+        if !exit_with_stdin {
+            return std::future::pending::<()>().await;
+        }
+        let mut stdin = tokio::io::stdin();
+        let mut buf = [0u8; 256];
+        while matches!(tokio::io::AsyncReadExt::read(&mut stdin, &mut buf).await, Ok(n) if n > 0) {}
+    };
     let first = tokio::select! {
         _ = tokio::signal::ctrl_c() => None,
+        () = parent_gone => None,
         done = tasks.join_next() => done,
     };
     eprintln!("Shutting down; running work goes back to the queue.");
@@ -1953,6 +2225,34 @@ async fn audit_cmd(app: &App, cmd: AuditCmd, out: &Out) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ronin_scheduler::parse_pr_ref;
+
+    #[test]
+    fn every_reads_minutes_and_hours() {
+        assert_eq!(minutes("15m").unwrap(), 15);
+        assert_eq!(minutes("1h").unwrap(), 60);
+        assert_eq!(minutes("2h30m").unwrap(), 150);
+        assert_eq!(minutes("90").unwrap(), 90);
+        assert!(minutes("soon").is_err());
+    }
+
+    #[test]
+    fn at_times_read_as_the_next_time_the_clock_shows_them() {
+        use chrono::TimeZone;
+        let now = chrono::Local.with_ymd_and_hms(2026, 12, 6, 14, 0, 0).unwrap();
+        let shown = |text: &str| {
+            start_time(text, now)
+                .unwrap()
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        };
+        assert_eq!(shown("15:00"), "2026-12-06 15:00");
+        assert_eq!(shown("09:00"), "2026-12-07 09:00", "already past today: tomorrow");
+        assert_eq!(shown("2026-12-24 09:30"), "2026-12-24 09:30");
+        assert!(start_time("2026-12-24T09:30:00Z", now).is_ok());
+        assert!(start_time("tomorrow", now).is_err());
+    }
 
     #[test]
     fn pr_refs() {

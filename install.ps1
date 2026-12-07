@@ -3,7 +3,7 @@
 Installs ronin from a GitHub release on Windows.
 
 .DESCRIPTION
-  irm https://raw.githubusercontent.com/your-org/ronin/main/install.ps1 | iex
+  irm https://raw.githubusercontent.com/shashifromearth/ronin/main/install.ps1 | iex
   .\install.ps1 [-Version v0.2.0] [-Dir C:\tools\ronin] [-NoPath] [-NoSetup]
 
 Downloads the Windows build, checks its SHA-256 against the release's SHA256SUMS (and refuses
@@ -27,7 +27,7 @@ $ProgressPreference = 'SilentlyContinue'
 # Windows PowerShell 5.1 may default to TLS 1.0; GitHub needs 1.2.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$Repo = if ($env:RONIN_REPO) { $env:RONIN_REPO } else { 'your-org/ronin' }
+$Repo = if ($env:RONIN_REPO) { $env:RONIN_REPO } else { 'shashifromearth/ronin' }
 $Base = $env:RONIN_DOWNLOAD_BASE
 
 # x64 build; Windows on Arm runs it under emulation.

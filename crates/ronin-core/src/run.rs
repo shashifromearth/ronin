@@ -108,6 +108,11 @@ pub struct Run {
     /// the send gate decides whether it leaves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<DraftTarget>,
+    /// Planned for later: the run stays queued until this time, then starts like any other
+    /// (straight away, if Ronin was not running at the time). Kept in the store, so a plan
+    /// survives restarts. `None`: as soon as its lane is free.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -139,6 +144,7 @@ impl Run {
             dry_run: false,
             ask: None,
             reply_to: None,
+            start_at: None,
             created_at: at,
             updated_at: at,
             started_at: None,
@@ -175,6 +181,18 @@ impl Run {
     pub fn with_reply_to(mut self, target: DraftTarget) -> Self {
         self.reply_to = Some(target);
         self
+    }
+
+    /// Plans the run for `at`. A time already past means now.
+    #[must_use]
+    pub fn with_start_at(mut self, at: Option<DateTime<Utc>>) -> Self {
+        self.start_at = at.filter(|at| *at > now());
+        self
+    }
+
+    /// May the scheduler start it at `at`? Only a run planned for later says no.
+    pub fn is_due(&self, at: DateTime<Utc>) -> bool {
+        self.start_at.is_none_or(|start| start <= at)
     }
 
     pub fn transition(&mut self, to: RunState, reason: Option<String>) -> Result<()> {

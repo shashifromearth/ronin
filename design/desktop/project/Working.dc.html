@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · Task</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button,input{font-family:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+@keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+.pulse{animation:pulse 1.5s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.pulse{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 940px; box-sizing: border-box; padding: 28px 40px; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2; display: flex; flex-direction: column; gap: 18px">
+  <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center">
+    <a href="Main.dc.html" style="font-size: 14px; text-decoration: none">← Today</a>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <button type="button" onClick="{{toggleStuck}}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px dashed #B9B5AA; background: transparent; color: #5E5B53; font-size: 13px; cursor: pointer">{{stuckLabel}}</button>
+      <sc-if value="{{canStep}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{next}}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px dashed #B9B5AA; background: transparent; color: #5E5B53; font-size: 13px; cursor: pointer">Prototype: next step</button>
+      </sc-if>
+    </div>
+  </div>
+
+  <header style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end">
+    <div style="min-width: 0">
+      <p style="margin: 0 0 4px; font-size: 14px; color: #5E5B53">Fix a bug · issue #2 · you started it at 9:12</p>
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 30px; line-height: 1.15; letter-spacing: -0.02em">Company names ending in “& Co” are not matched</h1>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center">
+      <span style="{{badgeStyle}}">{{badge}}</span>
+      <sc-if value="{{working}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{pause}}" style="min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; color: #4A4740; cursor: pointer">{{pauseLabel}}</button>
+      </sc-if>
+    </div>
+  </header>
+
+  <section aria-label="What Ronin understood" style="padding: 16px 20px; border-radius: 14px; background: #E3F1EF; display: flex; flex-direction: column; gap: 8px">
+    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #0A4644">WHAT RONIN UNDERSTOOD</p>
+    <p style="margin: 0; font-size: 16px; line-height: 1.5">{{understood}}</p>
+    <sc-if value="{{editClosed}}" hint-placeholder-val="{{ true }}">
+      <button type="button" onClick="{{openEdit}}" style="align-self: flex-start; min-height: 36px; padding: 0; border: 0; background: transparent; color: #0A4644; font-size: 14px; text-decoration: underline; cursor: pointer">That’s not what the task means</button>
+    </sc-if>
+    <sc-if value="{{editOpen}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <label for="meaning" style="flex-basis: 100%; font-size: 13px; font-weight: 600; color: #0A4644">Say what it should do instead. Ronin plans again from here.</label>
+        <input id="meaning" placeholder="e.g. Only remove “and”, keep “&amp;” in the stored name" style="flex: 1 1 320px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #A9D3CE; font-size: 16px">
+        <button type="button" onClick="{{replan}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Plan again</button>
+      </div>
+    </sc-if>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <section aria-label="Progress" style="flex: 999 1 520px; min-width: 0; padding: 8px 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+      <ol style="list-style: none; margin: 0; padding: 0">
+        <sc-for list="{{steps}}" as="s" hint-placeholder-count="6">
+          <li style="display: flex; gap: 14px; padding: 14px 0; border-top: {{s.rule}}">
+            <span class="{{s.cls}}" style="{{s.dotStyle}}">{{s.mark}}</span>
+            <div style="flex: 1 1 auto; min-width: 0">
+              <p style="margin: 0; font-size: 16px; font-weight: 600; color: {{s.ink}}">{{s.name}}</p>
+              <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740; line-height: 1.45">{{s.line}}</p>
+              <sc-if value="{{s.canPeek}}" hint-placeholder-val="{{ false }}">
+                <button type="button" onClick="{{s.togglePeek}}" style="margin-top: 4px; min-height: 32px; padding: 0; border: 0; background: transparent; color: #0F6461; font-size: 14px; cursor: pointer">{{s.peekLabel}}</button>
+              </sc-if>
+              <sc-if value="{{s.peek}}" hint-placeholder-val="{{ false }}">
+                <pre style="margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: #1C1B19; color: #E9E6DD; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.6; overflow-x: auto">normalize.py
+    while tokens and tokens[-1] in LEGAL_SUFFIXES:
+        tokens.pop()
+<span style="color: #8FD3C6">+   if tokens and tokens[-1] == "and":
++       tokens.pop()</span></pre>
+              </sc-if>
+            </div>
+          </li>
+        </sc-for>
+      </ol>
+    </section>
+
+    <aside style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 12px">
+      <sc-if value="{{stuck}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Ronin needs a hand" style="padding: 20px; border-radius: 14px; background: #FDF3E7; border: 1px solid #F1D3AE; display: flex; flex-direction: column; gap: 10px">
+          <p style="margin: 0; font-size: 18px; font-weight: 600; color: #8A3F06">Ronin needs a hand</p>
+          <p style="margin: 0; font-size: 14px; line-height: 1.5">One of the project’s own checks fails, and it failed before Ronin changed anything (it reads a sample PDF). Ronin saved its work and stopped, so nothing is half-done.</p>
+          <sc-if value="{{notAsked}}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <button type="button" onClick="{{ask}}" style="min-height: 46px; border-radius: 10px; border: 0; background: #B45309; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Ask Ravi to fix the check</button>
+              <button type="button" onClick="{{retry}}" style="min-height: 44px; border-radius: 10px; border: 1px solid #B45309; background: #FFFFFF; color: #8A3F06; font-size: 15px; cursor: pointer">Try again</button>
+              <a href="Main.dc.html" style="font-size: 14px; color: #8A3F06; text-align: center; padding: 6px">Work on another task meanwhile</a>
+            </div>
+          </sc-if>
+          <sc-if value="{{asked}}" hint-placeholder-val="{{ false }}">
+            <p role="status" style="margin: 0; padding: 10px 12px; border-radius: 10px; background: #FFFFFF; font-size: 14px; color: #1C1B19">Ravi was asked on issue #2. When it’s fixed, Ronin carries on from this step by itself, and you’ll get a notification.</p>
+          </sc-if>
+        </section>
+      </sc-if>
+      <sc-if value="{{delivered}}" hint-placeholder-val="{{ false }}">
+        <section style="padding: 20px; border-radius: 14px; background: #E3F1EF; border: 1px solid #A9D3CE; display: flex; flex-direction: column; gap: 10px">
+          <p style="margin: 0; font-size: 18px; font-weight: 600; color: #0A4644">Done on your side</p>
+          <p style="margin: 0; font-size: 14px; color: #0A4644; line-height: 1.5">Ravi has it now, about 4 minutes of review. You’ll see “Done” on your Today screen when he approves.</p>
+          <dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 14px">
+            <dt style="color: #0A4644">Checks</dt><dd style="margin: 0; font-weight: 600">73 passed, 3 new</dd>
+            <dt style="color: #0A4644">Changed</dt><dd style="margin: 0; font-weight: 600">2 files</dd>
+            <dt style="color: #0A4644">Took</dt><dd style="margin: 0; font-weight: 600">4 minutes</dd>
+          </dl>
+          <a href="Review.dc.html" style="font-size: 14px; font-weight: 600">See what Ravi sees →</a>
+        </section>
+      </sc-if>
+      <sc-if value="{{working}}" hint-placeholder-val="{{ true }}">
+        <section style="padding: 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+          <p style="margin: 0 0 6px; font-size: 15px; font-weight: 600">You don’t need to wait here</p>
+          <p style="margin: 0; font-size: 14px; color: #4A4740; line-height: 1.5">Close this window if you like. You’ll get a notification only if Ronin needs you, or when the task is with your reviewer.</p>
+        </section>
+      </sc-if>
+      <a href="History.dc.html" style="font-size: 14px; padding: 4px 2px">Full history of this task →</a>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":940}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 2, stuck: false, asked: false, editOpen: false, replanned: false, peek: false, paused: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const defs = [
+      { name: 'Read the task', now: 'Reading the task…', done: 'Read issue #2 and the code that cleans up company names.' },
+      { name: 'Make a plan', now: 'Making a plan…', done: 'Plan: after removing “Co”, also remove a leftover “and”. Add checks for both spellings.' },
+      { name: 'Make the change', now: 'Writing checks first, then the fix. 2 min so far.', done: 'Wrote 3 new checks (2 failed on today’s code, which proves the bug), then changed one rule.' },
+      { name: 'Run the checks', now: 'Running all 73 checks…', done: 'All 73 checks pass, 3 of them new.' },
+      { name: 'Package for review', now: 'Packing it for Ravi…', done: 'Sent to Ravi as a draft on GitHub (#7). Nothing is used until he approves.' },
+      { name: 'Reviewer decides', now: 'With Ravi. He usually answers within an hour.', done: 'Approved by Ravi.' }
+    ];
+    const stuckAt = 3;
+    const cur = s.stuck ? stuckAt : s.step;
+    const steps = defs.map((d, i) => {
+      const done = i < cur;
+      const now = i === cur;
+      const help = s.stuck && now;
+      const waiting = !done && !now;
+      let dot = 'flex: 0 0 30px; height: 30px; border-radius: 99px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; ';
+      dot += help ? 'background: #FDF3E7; color: #8A3F06; border: 2px solid #B45309' : done ? 'background: #0F6461; color: #FFFFFF' : now ? 'background: #0F6461; color: #FFFFFF' : 'background: #FFFFFF; color: #5E5B53; border: 2px solid #DEDBD2';
+      return {
+        name: d.name,
+        line: help ? 'Stopped here: one existing check fails, also without Ronin’s change.' : done ? d.done : now ? (s.paused ? 'Paused. Press Continue when you’re ready.' : d.now) : 'Next',
+        mark: help ? '!' : done ? '✓' : String(i + 1),
+        cls: now && !help && !s.paused && i < 5 ? 'pulse' : '',
+        dotStyle: dot,
+        ink: waiting ? '#5E5B53' : '#1C1B19',
+        rule: i === 0 ? '0' : '1px solid #EFEDE6',
+        canPeek: i === 2 && done,
+        peek: i === 2 && done && s.peek,
+        peekLabel: s.peek ? 'Hide the change' : 'See the change',
+        togglePeek: () => this.setState({ peek: !s.peek })
+      };
+    });
+    const delivered = !s.stuck && s.step >= 5;
+    let badge = s.paused ? 'Paused' : 'Ronin is working';
+    let tone = ['#E3F1EF', '#0A4644'];
+    if (s.stuck) { badge = 'Needs a hand'; tone = ['#FDF3E7', '#8A3F06']; }
+    else if (s.step >= 6) { badge = 'Done'; }
+    else if (delivered) { badge = 'With your reviewer'; }
+    return {
+      steps,
+      badge,
+      badgeStyle: 'padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 600; background: ' + tone[0] + '; color: ' + tone[1],
+      understood: s.replanned
+        ? 'Remove a leftover “and” only. Keep “&” in the stored name, but ignore it when matching. Add checks for “Smith & Co” and “Smith and Co.”.'
+        : 'When a company name ends in “& Co” or “and Co.”, the matcher drops “Co” but keeps the “and”, so “Smith & Co” never matches “Smith”. Ronin will remove that leftover word, keep “Johnson & Johnson” as it is, and add checks.',
+      editOpen: s.editOpen,
+      editClosed: !s.editOpen,
+      openEdit: () => this.setState({ editOpen: true }),
+      replan: () => this.setState({ editOpen: false, replanned: true, step: 1, stuck: false }),
+      peekLabel: s.peek ? 'Hide the change' : 'See the change',
+      togglePeek: () => this.setState({ peek: !s.peek }),
+      stuck: s.stuck,
+      asked: s.asked,
+      notAsked: !s.asked,
+      ask: () => this.setState({ asked: true }),
+      retry: () => this.setState({ stuck: false, asked: false, step: 3 }),
+      delivered,
+      working: !s.stuck && !delivered,
+      pauseLabel: s.paused ? 'Continue' : 'Pause',
+      pause: () => this.setState({ paused: !s.paused }),
+      canStep: !s.stuck && s.step < 6,
+      next: () => this.setState({ step: s.step + 1, paused: false }),
+      toggleStuck: () => this.setState({ stuck: !s.stuck, asked: false }),
+      stuckLabel: s.stuck ? 'Prototype: normal run' : 'Prototype: show Ronin stuck'
+    };
+  }
+}
+</script>
+</body>
+</html>

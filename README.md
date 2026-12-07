@@ -1,180 +1,264 @@
-# Ronin
+<div align="center">
 
-An autonomous software engineer that works your tickets and **drafts** everything: branches,
-draft pull requests, status updates. A human merges, promotes and sends.
+# Ronin: an open-source autonomous AI software engineer
+
+**Ronin picks up your tickets from Jira, GitHub Issues, Azure DevOps or Linear, writes the code
+and tests, and opens a draft pull request for you to review. A human always merges.**
+
+[![CI](https://github.com/shashifromearth/ronin/actions/workflows/ci.yml/badge.svg)](https://github.com/shashifromearth/ronin/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-1.89%2B-orange.svg)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
+
+[Quick start](#quick-start) ·
+[Features](#features) ·
+[How it works](#how-it-works) ·
+[Safety](#safety-a-human-stays-in-charge) ·
+[FAQ](#faq) ·
+[Docs](#documentation)
+
+</div>
+
+---
+
+## What is Ronin?
+
+Ronin is a **self-hosted AI coding agent** written in Rust. Point it at a ticket and it does what
+a careful engineer does: reads the code, plans the change, edits files, runs your tests and
+linters, commits on its own branch and opens a **draft pull request** with a clear summary. It
+can also triage tickets, review pull requests, write tests and docs, and answer "what's the
+status of…" questions.
+
+Everything Ronin produces is a **draft**. It never merges, never marks a PR ready, and never
+sends a message without a person approving it.
+
+Use it from a terminal (`ronin`), from the **Ronin Desktop** app on Windows, macOS and Linux,
+from a web dashboard, or from your AI assistant over **MCP**: Claude Code, Claude Desktop,
+Cursor, VS Code, Codex CLI or Gemini CLI.
 
 ```
-Jira | Azure DevOps | GitHub Issues | Linear
-        ─▶ task ─▶ queue (one run per repo at a time) ─▶ mode ─▶ draft PR / report / draft comment
-                                                                  │
-                                         human: approve / reject / send / mark ready / merge
+Jira · GitHub Issues · Azure DevOps · Linear
+   └─▶ task ─▶ queue ─▶ mode (plan · edit · test) ─▶ draft PR / report / draft comment
+                                                        └─▶ you: approve · send back · merge
 ```
 
-## Quick start (no Docker needed)
+## Features
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/your-org/ronin/main/install.sh | sh     # Linux, macOS
-irm https://raw.githubusercontent.com/your-org/ronin/main/install.ps1 | iex          # Windows
-```
+- **Works your backlog.** Pulls tickets from Jira, GitHub Issues, Azure DevOps and Linear and
+  turns each into a reviewed, tested draft pull request on GitHub.
+- **Eight modes.** Development, bug fix (failing test first), tests, docs, impact analysis, PR
+  review, ticket triage and status reports.
+- **Bring your own model.** Anthropic Claude, OpenAI, or any OpenAI-compatible server such as
+  Ollama, vLLM or LM Studio, so it can run fully on your own computer. A different model per mode
+  if you like.
+- **Bring your own coding agent.** Hand the edit to Claude Code, OpenAI Codex CLI, Gemini CLI,
+  GitHub Copilot CLI or Aider. Ronin keeps the checks, tests, commit and draft PR around it.
+- **Follows your team's rules.** Reads `AGENTS.md`, `CLAUDE.md`,
+  `.github/copilot-instructions.md`, `.cursorrules` and similar files.
+- **Autopilot.** Works through the tasks assigned to you while you are away, within working
+  hours and daily cost and task limits, and leaves draft PRs for when you are back.
+- **Sleep.** One switch stops all activity until a time you pick, or until you wake it.
+- **Plan and schedule.** Start a task now or at a set time, or let Ronin Desktop start tasks at
+  daily times.
+- **Start from GitHub.** Label an issue `ronin:fix` or comment `/ronin fix`. No webhook or
+  public URL needed.
+- **Full history.** A timeline for every task: each model call, command, test result, commit
+  and approval, plus a tamper-evident audit log.
+- **Safe by design.** Budgets, a bounded per-mode contract, no shell, secret redaction, and a
+  stop for sensitive areas such as auth, payments and migrations.
 
-The scripts verify the download's SHA-256, install one binary into your user folder (no admin
-rights) and start `ronin setup`. Setup finds your repository, your GitHub CLI or Azure CLI
-sign-in, API keys you already have (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`), coding agents and a
-local Ollama. It shows the proposal on one screen: press Enter to accept it, or a number to
-change that line. It asks only for what it could not find. From source:
-`cargo install --locked --path crates/ronin-cli`, then `ronin setup`.
+## Quick start
+
+### Install
+
+**Windows (PowerShell)**
 
 ```powershell
-ronin setup                                 # one screen, Enter accepts; --yes for no questions
-ronin status                                # what this install uses; `ronin enable <part>` to add one
-ronin tasks pull
-ronin run PROJ-42 --mode development --wait # plan, edit, verify, commit, push, draft PR
-ronin drafts list                           # anything waiting for you
-ronin serve --api                           # queue worker + dashboard at http://127.0.0.1:7878
-ronin tui                                   # or review in the terminal
+irm https://raw.githubusercontent.com/shashifromearth/ronin/main/install.ps1 | iex
 ```
 
-See it work offline with mocks: `cargo run -p ronin-examples --example demo`.
-
-## Modes
-
-| Mode | Does | Produces | Writes |
-|------|------|----------|--------|
-| `development` | Implements a story: plan, edit, verify, commit, push. | draft PR | code, tests, docs |
-| `bug_fix` | Writes a failing test that reproduces the bug first, then fixes it. Stops and asks if it cannot reproduce. | draft PR (`fix:`) | code, tests |
-| `tester` | Adds tests for existing behaviour; runs `coverage` if configured. Hands a real bug it finds to `bug_fix` instead of fixing it. | draft PR (`test:`) | tests only |
-| `docs` | Updates README, guides and other documentation files to match the code. | draft PR (`docs:`) | documentation files only |
-| `analysis` | Risk and impact report grounded in the code: hotspots (git churn), dependencies, open questions. | `analysis.md`/`.json` | nothing |
-| `review` | Reviews a PR (`--ask owner/name#17`, a linked PR, or the newest open one) or a branch (`--ask "branch feature/x"`). Comments are checked against the diff. | `review.md`, draft PR comment | nothing |
-| `triage` | Proposes type, priority, points, labels, owner team and likely duplicates. Never assigns or closes. | `triage.md`, draft ticket comment | nothing |
-| `status_reporter` | Answers "what's the status of…" from runs, PRs, checks and memory, with evidence. | status card draft | nothing |
-
-Every draft (PR comment, Jira comment, Slack card) waits in `ronin drafts list` for your approval.
-
-## Models, coding agents and your team's conventions
-
-* **Models.** `[llm.openai]` (OpenAI or any compatible server: vLLM, LM Studio, Ollama) and
-  `[llm.anthropic]` (Claude, native Messages API) can be configured side by side. `provider`
-  picks the default, `embeddings` who embeds memories (Claude has no embeddings API, so a
-  Claude-only install recalls memories by keyword), and `[llm.modes]` a model per mode, for
-  example a fast model for triage and a strong one for review:
-  `triage = "anthropic:claude-haiku-5-5"`. Claude requests run with `effort = "high"` and
-  server-side refusal fallbacks (`refusal_fallback = true`) unless you change them.
-* **Bring your own coding agent.** Set `[modes.development] engine` to one of the agents below
-  and add its `[agents.<name>]` section (the template has commented examples). Development,
-  BugFix, Tester and Docs then hand the edit itself to that agent, and Ronin keeps everything
-  around it: the baseline, BugFix's failing-test gate, the mode contract and sensitive-area
-  checks on the real diff, its own full verification with findings sent back to the agent, the
-  commit, the push and the draft PR. Every agent gets a scrubbed environment (a provider key only
-  when you configure one), no web or MCP tools, and a time cap; `ronin config check` shows
-  whether each is installed and which version.
-
-  | `engine` | Runs | Signs in with | How it is held in |
-  |---|---|---|---|
-  | `claude_code` | `claude -p` | your login, or `anthropic_api_key` | `dontAsk` permissions: file tools, read-only git, the verification commands; turn and cost caps; optional sandbox |
-  | `codex` | `codex exec` | your `codex login`, or `openai_api_key` | `--sandbox workspace-write` with no network, approvals off, your own Codex config and rules ignored |
-  | `gemini` | `gemini -p` | your login, or `gemini_api_key` | a deny-by-default policy: file tools, read-only git, the verification commands; turn cap; optional `sandbox` |
-  | `copilot` | `copilot -p` | your `copilot login`, or `copilot_github_token` (fine-grained, "Copilot Requests" only) | file tools and the shell only; `write`, read-only git and the verification commands allowed, everything else refused; no URLs, no built-in or repo MCP servers |
-  | `aider` | `aider --message-file` | `keys = ["anthropic"]` / `["openai"]` | edits files only: no commits, no shell commands, no URL fetching; refuses repos whose `.env` / `.aider.*` could redirect its key |
-
-  Codex, Gemini CLI and Copilot CLI report no cost: set `pricing` in their section to charge
-  their runs to the budget from the tokens they report (Copilot CLI's JSON output is not
-  documented, so its tokens are read where the CLI gives them, and a run without them costs 0).
-  Codex and Gemini read `AGENTS.md` / `GEMINI.md` themselves, Copilot CLI `AGENTS.md`, `CLAUDE.md`
-  and `.github/copilot-instructions.md`; Ronin passes the other instruction files in the prompt.
-* **Instruction files.** Both engines follow the conventions your team already keeps for coding
-  agents: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `GEMINI.md`,
-  `.cursorrules`, `.windsurfrules`, `.clinerules` and the rule folders (`.cursor/rules/`,
-  `.github/instructions/`…). They shape style, never what a mode may do.
-
-## Ronin in your AI assistant (MCP)
-
-`ronin mcp` serves Ronin over the Model Context Protocol, so the assistant you already use
-(Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, Gemini CLI) can work with it in the
-same conversation. Ask about a ticket without opening the tracker. Hand Ronin the ticket you
-don't want to do, while you keep working in your own checkout. Ask why a run stopped and get
-the timeline's answer. Search what Ronin learned from past pull requests before touching an
-unfamiliar area.
+**macOS and Linux**
 
 ```sh
-claude mcp add ronin -- ronin --config /path/to/config.toml mcp      # Claude Code
+curl -fsSL https://raw.githubusercontent.com/shashifromearth/ronin/main/install.sh | sh
 ```
 
-Runs started this way are ordinary Ronin runs: in Ronin's own worktree, verified by the
-project's tests, ending in a draft pull request, capped by `[budget]` and `[mcp] max_cost_usd`,
-and recorded in the audit log under the assistant's name. There is no tool to approve or send a
-draft, approve a sensitive change or merge; `--read-only` offers only reads. Setup for every
-client, the tools and the protocol details: [docs/mcp.md](docs/mcp.md).
+The install scripts download the latest release, check its SHA-256, install one binary into
+your user folder (no admin rights needed) and start `ronin setup`.
 
-## Start Ronin from GitHub (triggers)
+**From source** (Rust 1.89 or newer):
 
-Label an issue `ronin:fix` or comment `/ronin fix` on it (`/ronin triage`, `/ronin review` on a
-pull request…), and `ronin serve` picks it up: the same run as `ronin run`, ending in a draft PR.
-Ronin polls, so it needs no public URL or webhook, and works from a laptop.
-
-```toml
-[triggers.github]           # with [trackers.github] and the github_token secret
+```sh
+git clone https://github.com/shashifromearth/ronin.git
+cd ronin
+cargo install --locked --path crates/ronin-cli
+ronin setup
 ```
 
-Only you (the token's owner) may trigger runs unless you allow others. Each comment or label is
-acted on once, with an hourly limit and a cost cap; refusals are recorded. `ronin triggers check`
-shows what would run and why; `ronin triggers poll --run` works from cron without `ronin serve`.
-Details: [docs/triggers.md](docs/triggers.md).
+### Set up in one screen
 
-## Task timelines and history
+`ronin setup` finds what you already have: your repository, a GitHub CLI or Azure CLI sign-in,
+API keys such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, installed coding agents and a local
+Ollama. It shows one proposal. Press **Enter** to accept it, or a number to change a line.
 
-Every task Ronin works on can be traced from start to finish, with nothing extra to configure.
+### Run your first task
 
-* **History.** The dashboard's *Tasks* table (and `ronin tasks history`) lists every task Ronin
-  ran, latest activity first, with its outcome (`merged`, `pr_open`, `blocked`, `failed`…), runs,
-  time worked and cost. Filter by text, outcome, mode or time window.
-* **Timeline.** Click a task (or `ronin tasks timeline PROJ-42`) to see each run: when it was
-  queued, started and finished, the input it was given, time per phase (prepare, plan,
-  reproduce, implement, test, deliver), and every step in order — model calls, each coding agent
-  attempt, every command with its exit code and duration, files written, commit, push, the draft
-  PR, approvals and escalations. Test reports, plans and agent reports open in place.
-* **Test stages.** Verification is reported per stage — `check`, `unit`, `integration`, `smoke`,
-  `lint` — with test counts read from cargo, pytest, Jest/Vitest, Mocha, Go, Maven and
-  `dotnet test`. Configure `integration` and `smoke` in `[modes.development.commands]`.
-* **After the draft.** `ronin serve` checks the PRs Ronin opened every `pr_sync_secs` (5 minutes
-  by default; `ronin pr sync` does it once) and records when one is marked ready, its checks and
-  review change, or it is merged or closed. It only reads from the code host.
+```sh
+ronin tasks pull                               # fetch your tickets
+ronin run PROJ-42 --mode development --wait    # plan, edit, test, commit, open a draft PR
+ronin drafts list                              # anything waiting for your approval
+ronin serve --api                              # background worker + dashboard at http://127.0.0.1:7878
+```
 
-Timelines are built from what runs already record (state changes, steps, artifacts and the
-hash-chained audit log), so they cover runs from before this feature too. The API serves them at
-`GET /api/history` and `GET /api/tasks/{key}/timeline`; the dashboard links a task as
-`/#task=PROJ-42`.
+Want to see it without any accounts? `cargo run -p ronin-examples --example demo` runs offline
+with mock services.
 
-## Docs
+## How it works
 
-* [SAFETY.md](SAFETY.md): what Ronin will never do on its own, where that is enforced, and the known limits.
-* [docs/install.md](docs/install.md): install scripts, `ronin setup`, upgrading, releasing.
-* [docs/architecture.md](docs/architecture.md): crates, run lifecycle, persistence, status.
-* [docs/mcp.md](docs/mcp.md): Ronin as tools for your AI assistant: setup, tools, safety.
-* [docs/triggers.md](docs/triggers.md): start runs from GitHub labels and `/ronin` comments.
-* [System.md](System.md): the operating contract every mode follows.
-* [config.toml](config.toml): every setting, commented. Secrets: [.env.example](.env.example).
+1. **Pick up a task** from your tracker, the dashboard, Ronin Desktop, a GitHub label or comment,
+   or your AI assistant.
+2. **Queue it.** Tasks run one at a time per repository, survive restarts, and can wait for a
+   start time.
+3. **Run a mode.** For code changes Ronin records a test baseline, plans, edits in its own git
+   worktree, and runs your build, tests and linters until they pass.
+4. **Check the change.** Out-of-scope files are refused, and sensitive areas stop the run for a
+   person.
+5. **Deliver a draft.** It commits on a `ronin/` branch, pushes, and opens a draft pull request
+   with the plan, test results and risks.
+6. **You decide.** Approve, send back with a note, or merge. Ronin follows the PR afterwards and
+   records what happened.
 
-## Commands
+### Modes
 
-| | |
-|---|---|
-| `ronin setup`, `ronin init` | guided first run; or the full commented config template |
-| `ronin status`, `ronin enable <part>`, `ronin disable <part>` | what this install uses and where each key comes from; switch an optional part (prs, triggers, slack, gh-login, az-login, mcp, claude-code, codex, gemini, copilot, aider) |
-| `ronin run KEY --mode <mode> [--ask] [--reply-to slack:#eng] [--dry-run] [--wait] [--allow-sensitive] [--budget-usd N]` | queue or run work |
-| `ronin runs list\|show\|cancel\|requeue` | follow work; IDs can be abbreviated |
-| `ronin drafts list\|show\|approve [--send]\|reject\|send` | the human gate |
-| `ronin pr mark-ready <url>`, `ronin pr sync` | promote a draft PR; record what happened to Ronin's PRs |
-| `ronin tasks pull\|list\|show [--tracker jira\|azure_devops\|github\|linear]` | tracker sync |
-| `ronin tasks history [-q text] [--outcome] [--mode] [--since 7d] [--all]`, `ronin tasks timeline KEY` | how work went |
-| `ronin audit verify\|tail [-f]` | the hash-chained audit log |
-| `ronin serve [--api] [--bind]`, `ronin tui` | long-running surfaces |
-| `ronin mcp [--read-only]` | Ronin as MCP tools for your AI assistant (stdio) |
-| `ronin triggers check`, `ronin triggers poll [--run]` | GitHub labels and `/ronin` comments: what would run, or poll once |
-| `--send-policy draft_only\|allow_list\|autonomous`, `--otlp-endpoint URL`, `--json`, `-v` | global flags |
+| Mode | What it does | Result |
+|------|--------------|--------|
+| `development` | Implements a story: plan, edit, test, commit, push | draft PR |
+| `bug_fix` | Writes a failing test that reproduces the bug, then fixes it | draft PR (`fix:`) |
+| `tester` | Adds tests for existing behaviour and hands real bugs to `bug_fix` | draft PR (`test:`) |
+| `docs` | Updates README files and guides to match the code | draft PR (`docs:`) |
+| `analysis` | Risk and impact report: hotspots, dependencies, open questions | `analysis.md` |
+| `review` | Reviews a pull request or branch, with comments checked against the diff | draft PR comment |
+| `triage` | Suggests type, priority, labels, owner and likely duplicates | draft ticket comment |
+| `status_reporter` | Answers "what's the status of…" with evidence | draft status card |
 
-Tracing: `--otlp-endpoint http://localhost:4318` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) exports each
-run as an OpenTelemetry trace (model calls with tokens and cost, commands, git host calls, drafts)
-to Jaeger, Tempo, Honeycomb or any OTLP/HTTP collector. Prompts and diffs are never exported.
+## Ronin Desktop
 
-Exit codes: 0 ok, 1 error, 2 usage, 3 run blocked, 4 run failed, 5 cancelled, 130 interrupted.
+A desktop app (Tauri 2) for the people who use Ronin every day:
+
+- **Today**: your assigned tasks, one click to start them now or later, and what is waiting
+  for review.
+- **Task**: one task, live, with a **Stop** button and "That's not what the task means".
+- **Reviewer view**: Ronin's finished work one package at a time: risk, the file to look at
+  first, test results, then **Approve** or **Send back**.
+- **History**: every task and its full timeline.
+- **Settings**: sign-ins, daily start times, **Autopilot**, safety rules, and a **Sleep**
+  switch.
+
+Build and run it from [`desktop/`](desktop/README.md).
+
+## Use Ronin from your AI assistant (MCP)
+
+`ronin mcp` serves Ronin over the **Model Context Protocol**. Ask about a ticket, hand Ronin a task
+while you keep coding, or ask why a run stopped, all without leaving your assistant.
+
+```sh
+claude mcp add ronin -- ronin mcp          # Claude Code; setup for other clients is in docs/mcp.md
+```
+
+An assistant can read and start runs, but it cannot approve, send or merge anything.
+Details: [docs/mcp.md](docs/mcp.md).
+
+## Autopilot and Sleep
+
+```sh
+ronin autopilot on --every 30m --hours 08:00-20:00 --weekdays   # work through assigned tasks
+ronin autopilot status                                          # what it did so far
+ronin sleep --until 09:00                                       # nothing starts until 09:00
+ronin wake
+```
+
+Autopilot picks the open tasks assigned to you (skipping any labelled `ronin-skip`), one at a
+time, within daily task and cost limits. It pauses after repeated failures. Sleep always wins:
+while Ronin sleeps, Autopilot waits. Details: [docs/autopilot.md](docs/autopilot.md).
+
+## Safety: a human stays in charge
+
+- Pull requests are always **drafts**. Only a person marks them ready or merges.
+- Messages (Slack, ticket and PR comments) wait as drafts until a person approves the exact text.
+- Ronin pushes only to its own `ronin/` branches and never force-pushes.
+- Each mode has a contract. For example, `tester` may change only test files, and `review` and
+  `triage` cannot write at all.
+- Changes to auth, payments, migrations, CI secrets or public APIs **stop and ask** a person.
+- Commands run without a shell, in a scrubbed environment, inside the task's own worktree.
+- Every run has a budget (tokens, dollars, steps, time), checked **before** each model call.
+- Secrets never live in config files and are redacted from prompts, logs and PRs.
+- An append-only, hash-chained audit log records every action (`ronin audit verify`).
+
+The full list of guarantees, where each is enforced, and the known limits: [SAFETY.md](SAFETY.md).
+
+## FAQ
+
+**Is Ronin free and open source?**
+Yes. Ronin is MIT-licensed. You pay only for the model you choose, and a local model through
+Ollama costs nothing.
+
+**Does my code leave my computer?**
+Only to the model provider you configure. With a local model (Ollama, LM Studio, vLLM)
+everything stays on your machine. Prompts are redacted before they are sent, and tracing never
+exports prompts or diffs.
+
+**Will it merge or deploy anything by itself?**
+No. Ronin opens draft pull requests and drafts messages. A person approves, marks ready and
+merges.
+
+**Which issue trackers and code hosts does it support?**
+Jira, GitHub Issues, Azure DevOps and Linear for tickets; GitHub for pull requests; Slack for
+messages.
+
+**Which models and coding agents work with it?**
+Anthropic Claude, OpenAI and any OpenAI-compatible server (Ollama, vLLM, LM Studio). For the
+code edit itself, Claude Code, Codex CLI, Gemini CLI, GitHub Copilot CLI or Aider. See
+[docs/coding-agents.md](docs/coding-agents.md).
+
+**How is Ronin different from a coding assistant in my editor?**
+An editor assistant helps while you type. Ronin works a ticket end to end on its own, in its
+own git worktree, verifies the result with your tests and delivers a reviewable draft PR, while
+you work on something else.
+
+**Can it run 24/7 or while I'm away?**
+Yes. `ronin serve` runs as a background worker, and Autopilot works through your assigned tasks
+within the limits you set. Sleep pauses everything when you want quiet.
+
+**What does it need?**
+Windows, macOS or Linux; git; a model (an API key or a local Ollama); and, for pull requests, a
+GitHub sign-in. Docker is not required.
+
+## Documentation
+
+| Guide | What's in it |
+|-------|--------------|
+| [Install and setup](docs/install.md) | Install scripts, `ronin setup`, upgrading, releasing |
+| [Command reference](docs/commands.md) | Every `ronin` command, global flags, tracing and exit codes |
+| [Models and coding agents](docs/coding-agents.md) | Claude, OpenAI, Ollama; Claude Code, Codex, Gemini, Copilot, Aider |
+| [Autopilot and Sleep](docs/autopilot.md) | Working hours, limits, the report, sleep and wake |
+| [History and timelines](docs/history.md) | Task history, timelines, planned runs, live events |
+| [GitHub triggers](docs/triggers.md) | Start runs from labels and `/ronin` comments |
+| [MCP server](docs/mcp.md) | Ronin as tools for your AI assistant |
+| [Architecture](docs/architecture.md) | Crates, the run lifecycle, persistence |
+| [Safety model](SAFETY.md) | Every guarantee, where it is enforced, known limits |
+| [Operating contract](System.md) | The rules every mode follows |
+| [Configuration](config.toml) | Every setting, commented. Secrets go in [`.env.example`](.env.example) |
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build,
+test and style checks. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © shashifromearth
+
+<sub>Keywords: autonomous software engineer, AI software engineer, AI coding agent, open-source
+Devin alternative, self-hosted AI developer, Jira to pull request automation, GitHub Issues
+automation, AI code review, AI bug fixing, AI test generation, Claude Code, OpenAI Codex, Gemini
+CLI, GitHub Copilot CLI, Aider, Ollama, Model Context Protocol (MCP), Rust.</sub>

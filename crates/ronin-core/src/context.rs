@@ -14,6 +14,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use tracing::{Instrument, field, info_span};
 
 use crate::artifact::{Artifact, ArtifactContent, ArtifactKind};
@@ -21,6 +22,7 @@ use crate::audit::{Actor, AuditAction, AuditEntry};
 use crate::budget::{BudgetExceeded, BudgetTracker, Usage, Usd};
 use crate::circuit::{CircuitBreaker, CircuitBreakerConfig, CircuitState};
 use crate::draft::{ChannelKind, Draft};
+use crate::events::{self, Change, Watched};
 use crate::hashing::sha256_hex;
 use crate::ids::{DraftId, MemoryId};
 use crate::memory::{MemoryRecord, RecallHit, RecallQuery};
@@ -38,7 +40,8 @@ use crate::traits::comm::{CommChannel, OutboundMessage};
 use crate::traits::llm::{ChatRequest, ChatResponse, LlmProvider};
 use crate::traits::memory::Memory;
 use crate::traits::scm::{
-    CommitId, CommitSpec, DiffStat, FileChurn, PrRequest, PullRequest, ScmProvider, Worktree, task_branch_name,
+    CommitId, CommitSpec, DiffStat, FileChange, FileChurn, PrRequest, PullRequest, ScmProvider, Worktree,
+    task_branch_name,
 };
 use crate::traits::store::NoSqlStore;
 use crate::traits::tracker::IssueTracker;
@@ -63,15 +66,20 @@ pub struct Services {
     mode_models: HashMap<ModeKind, String>,
     breaker_config: CircuitBreakerConfig,
     breakers: Mutex<HashMap<String, Arc<CircuitBreaker>>>,
+    /// Every write to `store`, as it happens ([`Services::subscribe`]).
+    changes: broadcast::Sender<Change>,
 }
 
 impl Services {
-    /// Starts with `send_policy = draft_only`.
+    /// Starts with `send_policy = draft_only`. `store` is wrapped so its writes are announced to
+    /// [`Services::subscribe`]rs.
     pub fn new(llm: Arc<dyn LlmProvider>, memory: Arc<dyn Memory>, store: Arc<dyn NoSqlStore>) -> Self {
+        let (changes, _) = broadcast::channel(events::CAPACITY);
         Self {
             llm,
             memory,
-            store,
+            store: Arc::new(Watched::new(store, changes.clone())),
+            changes,
             gate: SendGate::default(),
             redactor: Redactor::new(),
             workspace: Arc::new(LocalWorkspace::new()),
@@ -83,6 +91,12 @@ impl Services {
             breaker_config: CircuitBreakerConfig::default(),
             breakers: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Changes to the store from now on, as they happen. A listener that falls more than
+    /// [`events::CAPACITY`] behind gets `Lagged` and should re-read what it shows.
+    pub fn subscribe(&self) -> broadcast::Receiver<Change> {
+        self.changes.subscribe()
     }
 
     #[must_use]
@@ -315,6 +329,9 @@ pub struct RunContext {
 }
 
 /// Dependency lockfiles that package managers rewrite during a build or test run.
+/// At most this many changed files are named in a commit's audit entry.
+const MAX_RECORDED_FILES: usize = 200;
+
 const LOCKFILES: &[&str] = &[
     "Cargo.lock",
     "package-lock.json",
@@ -1178,10 +1195,23 @@ impl RunContext {
             .with_trailer("Refs", self.task.key())
             .with_trailer("Ronin-Run", self.run.id.to_string());
         let id = self.guarded(&breaker, scm.commit(worktree, &spec)).await?;
+        // The files the commit holds, for the reviewer's "look here first" (capped: a huge
+        // change is shown by its count).
+        let committed: Vec<&FileChange> = diff
+            .files
+            .iter()
+            .filter(|f| spec.paths.is_empty() || spec.paths.iter().any(|p| p.to_str() == Some(f.path.as_str())))
+            .take(MAX_RECORDED_FILES)
+            .collect();
         self.audit(
             AuditAction::CommitCreated,
             &worktree.branch,
-            json!({ "commit": id, "header": spec.message.header(), "files": diff.files.len() }),
+            json!({
+                "commit": id,
+                "header": spec.message.header(),
+                "files": diff.files.len(),
+                "changed": committed,
+            }),
         )
         .await?;
         Ok(id)

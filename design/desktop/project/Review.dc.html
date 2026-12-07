@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · Review</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button,textarea{font-family:inherit}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+kbd{display:inline-block;min-width:18px;padding:0 5px;border-radius:5px;border:1px solid currentColor;font:600 12px/18px Inter,system-ui,sans-serif;text-align:center;opacity:.8}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2">
+  <nav aria-label="Review queue" style="flex: 1 1 260px; max-width: 320px; box-sizing: border-box; padding: 24px 14px; background: #EFEDE6; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 12px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#0F6461"></rect><path d="M8 19 L14 8 L20 19 Z" fill="none" stroke="#F7F6F2" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Ronin</span>
+    </div>
+    <p style="margin: 0 8px 2px; font-size: 14px; font-weight: 600">To review · {{left}} left · about {{leftMins}} min</p>
+    <p style="margin: 0 8px 8px; font-size: 13px; color: #5E5B53">Riskiest first</p>
+    <sc-for list="{{queue}}" as="q" hint-placeholder-count="4">
+      <button type="button" onClick="{{q.pick}}" aria-current="{{q.current}}" style="{{q.style}}">
+        <span style="display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #5E5B53">
+          <span>{{q.kind}} · #{{q.pr}} · ~{{q.mins}} min</span>
+          <span style="{{q.chipStyle}}">{{q.chip}}</span>
+        </span>
+        <span style="display: block; font-size: 14px; font-weight: 600; margin-top: 3px">{{q.title}}</span>
+      </button>
+    </sc-for>
+    <div style="flex-grow: 1"></div>
+    <p style="margin: 12px 8px 0; font-size: 12px; color: #5E5B53; line-height: 1.8"><kbd>J</kbd> <kbd>K</kbd> next, previous · <kbd>A</kbd> approve · <kbd>R</kbd> send back · <kbd>O</kbd> open on GitHub</p>
+    <a href="History.dc.html" style="margin: 8px 8px 0; font-size: 14px">History</a>
+    <a href="Main.dc.html" style="margin: 4px 8px 0; font-size: 14px">Operator view</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 16px; max-width: 1000px">
+    <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}">
+      <p role="status" style="margin: 0; padding: 10px 14px; border-radius: 10px; background: #1C1B19; color: #FFFFFF; font-size: 14px">{{toastText}}</p>
+    </sc-if>
+
+    <sc-if value="{{allDone}}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 40px 28px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8; text-align: center">
+        <p style="margin: 0 0 6px; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600">Nothing left to review.</p>
+        <p style="margin: 0 0 16px; font-size: 15px; color: #4A4740">{{doneSummary}} Asha sees the result on her Today screen.</p>
+        <button type="button" onClick="{{reset}}" style="min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px dashed #B9B5AA; background: transparent; color: #5E5B53; font-size: 13px; cursor: pointer">Prototype: start the queue again</button>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{hasItem}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <header style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end">
+          <div style="min-width: 0">
+            <p style="margin: 0 0 4px; font-size: 14px; color: #5E5B53">#{{c.pr}} · started by Asha at {{c.at}} · Ronin took {{c.took}} min with Copilot</p>
+            <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 28px; line-height: 1.15; letter-spacing: -0.02em">{{c.title}}</h1>
+          </div>
+          <span style="{{riskStyle}}">{{c.risk}} risk</span>
+        </header>
+
+        <p style="margin: 0; font-size: 16px; line-height: 1.5">{{c.plain}}</p>
+
+        <section style="padding: 14px 18px; border-radius: 12px; background: #FFFFFF; border: 2px solid #0F6461; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between">
+          <div style="min-width: 0">
+            <p style="margin: 0; font-size: 13px; font-weight: 600; color: #0A4644">LOOK AT THIS FILE FIRST</p>
+            <p style="margin: 2px 0 0; font-family: 'JetBrains Mono', monospace; font-size: 14px; overflow-wrap: anywhere">{{c.file}}</p>
+            <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740">{{c.why}}</p>
+          </div>
+          <a href="Review.dc.html" style="font-size: 14px; font-weight: 600; white-space: nowrap">Open diff on GitHub ↗</a>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+          <div style="padding: 14px 16px; border-radius: 12px; background: #E3F1EF">
+            <p style="margin: 0; font-size: 13px; font-weight: 600; color: #0A4644">Proof</p>
+            <p style="margin: 4px 0 0; font-size: 15px; font-weight: 600">{{c.proof}}</p>
+          </div>
+          <div style="padding: 14px 16px; border-radius: 12px; background: #E3F1EF">
+            <p style="margin: 0; font-size: 13px; font-weight: 600; color: #0A4644">Scope</p>
+            <p style="margin: 4px 0 0; font-size: 15px; font-weight: 600">{{c.scope}}</p>
+          </div>
+          <div style="{{sensStyle}}">
+            <p style="margin: 0; font-size: 13px; font-weight: 600; color: #5E5B53">Sensitive areas</p>
+            <p style="margin: 4px 0 0; font-size: 15px; font-weight: 600">{{c.sensitive}}</p>
+          </div>
+        </div>
+
+        <section style="padding: 16px 18px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8; display: flex; flex-direction: column; gap: 10px">
+          <p style="margin: 0; font-size: 14px"><strong>Asked (issue #{{c.issue}}):</strong> {{c.asked}}</p>
+          <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: #1C1B19; color: #E9E6DD; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.6; overflow-x: auto">{{c.code}}</pre>
+          <p style="margin: 0; font-size: 13px; color: #5E5B53"><a href="History.dc.html">Full history: {{c.steps}} steps</a> · checks run on Ronin’s machine and again on GitHub</p>
+        </section>
+
+        <sc-if value="{{noteOpen}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="note" style="font-size: 13px; font-weight: 600; color: #5E5B53">What should Ronin change? It reworks the same package.</label>
+            <textarea id="note" rows="2" placeholder="e.g. Also handle “Smith and Co Ltd”" style="padding: 10px 12px; border-radius: 10px; border: 1px solid #DEDBD2; font-size: 16px; resize: vertical"></textarea>
+          </div>
+        </sc-if>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+          <p style="margin: 0; font-size: 13px; color: #5E5B53; max-width: 360px">Approving marks the draft ready on GitHub. Merging stays with your usual GitHub rules; Ronin never merges.</p>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap">
+            <button type="button" onClick="{{sendBack}}" style="min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 15px; cursor: pointer">{{backLabel}} <kbd>R</kbd></button>
+            <button type="button" onClick="{{approve}}" style="min-height: 48px; padding: 0 22px; border-radius: 12px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Approve and mark ready <kbd>A</kbd></button>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: 6, verdict: {}, noteOpen: false, toast: '' };
+    const onKey = (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const h = this.keys || {};
+      if (h[k]) { e.preventDefault(); h[k](); }
+    };
+    if (window.__roninReviewKeys) document.removeEventListener('keydown', window.__roninReviewKeys);
+    window.__roninReviewKeys = onKey;
+    document.addEventListener('keydown', onKey);
+  }
+  renderVals() {
+    const s = this.state;
+    const items = [
+      { pr: 6, issue: 4, kind: 'Change', mins: 3, at: '9:40', took: 5, steps: 7, risk: 'Medium', title: 'Treat “P.O. Box” the same as “PO Box”',
+        plain: 'Addresses written “P.O. Box”, “PO Box” or “P O Box” now count as a P.O. Box. That rule decides which suppliers go to human review, so it’s worth a look.',
+        file: 'src/w9_onboarding/rules/address.py', why: 'The P.O. Box pattern changed. Make sure a street name like “Pobox Lane” still isn’t caught.',
+        proof: '1 new check failed before, all 71 pass after', scope: '2 files, +9 lines, nothing else', sensitive: 'Review routing (not sign-in or payments)', sens: true,
+        asked: 'Treat “P.O. Box” the same as “PO Box” when deciding if an address is a P.O. Box.',
+        code: '- PO_BOX = re.compile(r"\\bpo box\\b", re.I)\n+ PO_BOX = re.compile(r"\\bp\\.?\\s*o\\.?\\s*box\\b", re.I)' },
+      { pr: 7, issue: 2, kind: 'Bug fix', mins: 4, at: '9:12', took: 4, steps: 6, risk: 'Low', title: 'Remove a dangling “and” after a legal suffix',
+        plain: '“Smith & Co” and “Smith and Co.” now match the supplier “Smith”. “Johnson & Johnson” is left as it is.',
+        file: 'src/w9_onboarding/utils/normalize.py', why: 'The only rule that changed. Check that “and” is dropped only right after a legal suffix.',
+        proof: '2 new checks failed before, all 73 pass after', scope: '2 files, +12 lines, nothing else', sensitive: 'None touched', sens: false,
+        asked: 'normalize_name("Smith & Co") and ("Smith and Co.") return “smith”; “Johnson & Johnson” stays as it is. Add a unit test.',
+        code: '  while tokens and tokens[-1] in LEGAL_SUFFIXES:\n      tokens.pop()\n+ if tokens and tokens[-1] == "and":\n+     tokens.pop()' },
+      { pr: 8, issue: 3, kind: 'Checks', mins: 2, at: '10:05', took: 3, steps: 5, risk: 'Low', title: 'Add checks for the space-fixing step',
+        plain: 'Six new checks for the step that repairs missing spaces in scanned text. No product code changed.',
+        file: 'tests/test_respace.py', why: 'Tests only. Check the cases match what scans really look like.',
+        proof: '6 new checks, all 76 pass', scope: '1 file, +48 lines, tests only', sensitive: 'None touched', sens: false,
+        asked: 'Add unit tests for respace() covering joined words, numbers and punctuation.',
+        code: '+ def test_splits_joined_words():\n+     assert respace("SmithandCo") == "Smith and Co"' },
+      { pr: 9, issue: 5, kind: 'Docs', mins: 3, at: '10:20', took: 4, steps: 5, risk: 'Low', title: 'Explain how scanned digits are repaired',
+        plain: 'A new docs page explains how letters misread as digits (O as 0, l as 1) are fixed, with three examples.',
+        file: 'docs/ocr.md', why: 'Docs only. Check the examples match fix_ocr_digits().',
+        proof: 'Docs only; all 70 checks still pass', scope: '1 file, +31 lines, docs only', sensitive: 'None touched', sens: false,
+        asked: 'Document how fix_ocr_digits works and when it runs.',
+        code: '+ ## Repairing digits in scanned forms\n+ fix_ocr_digits() runs before matching and replaces O with 0…' }
+    ];
+    const v = s.verdict;
+    const pending = items.filter((q) => !v[q.pr]);
+    const c = items.find((q) => q.pr === s.picked) || items[0];
+    const decided = !!v[c.pr];
+    const nextAfter = (pr, nv) => { const rest = items.filter((q) => !nv[q.pr]); const later = rest.find((q) => items.indexOf(q) > items.findIndex((x) => x.pr === pr)); return (later || rest[0] || {}).pr; };
+    const decide = (kind) => {
+      const nv = { ...v, [c.pr]: kind };
+      const n = nextAfter(c.pr, nv);
+      this.setState({ verdict: nv, picked: n || c.pr, noteOpen: false, toast: (kind === 'approved' ? 'Approved #' + c.pr + ' and marked it ready.' : 'Sent #' + c.pr + ' back to Ronin with your note.') + (n ? ' Next: #' + n + '.' : '') });
+    };
+    const approve = () => { if (!decided) decide('approved'); };
+    const sendBack = () => { if (decided) return; if (!s.noteOpen) { this.setState({ noteOpen: true }); setTimeout(() => { const el = document.getElementById('note'); if (el) el.focus(); }, 0); } else decide('back'); };
+    const move = (d) => { const i = items.findIndex((q) => q.pr === c.pr); const j = (i + d + items.length) % items.length; this.setState({ picked: items[j].pr, noteOpen: false, toast: '' }); };
+    this.keys = { j: () => move(1), k: () => move(-1), a: approve, r: sendBack, o: () => this.setState({ toast: 'Opens #' + c.pr + ' on GitHub in your browser.' }) };
+    const riskTone = c.risk === 'Low' ? ['#E3F1EF', '#0A4644'] : ['#FDF3E7', '#8A3F06'];
+    const done = items.length - pending.length;
+    const approvedN = items.filter((q) => v[q.pr] === 'approved').length;
+    return {
+      left: pending.length,
+      leftMins: pending.reduce((n, q) => n + q.mins, 0),
+      queue: items.map((q) => {
+        const on = q.pr === c.pr && pending.length > 0;
+        const d = v[q.pr];
+        return {
+          ...q,
+          current: on ? 'true' : 'false',
+          pick: () => this.setState({ picked: q.pr, noteOpen: false, toast: '' }),
+          chip: d === 'approved' ? 'Approved' : d === 'back' ? 'Sent back' : q.risk === 'Low' ? '' : q.risk,
+          chipStyle: d ? 'font-weight: 600; color: ' + (d === 'approved' ? '#0A4644' : '#8A3F06') : q.risk === 'Low' ? '' : 'font-weight: 600; color: #8A3F06',
+          style: 'text-align: left; min-height: 44px; padding: 12px; border-radius: 10px; cursor: pointer; color: #1C1B19; border: 0; opacity: ' + (d ? '0.6' : '1') + '; background: ' + (on ? '#FFFFFF' : 'transparent') + '; box-shadow: ' + (on ? '0 1px 2px rgba(28,27,25,.12)' : 'none')
+        };
+      }),
+      toast: !!s.toast,
+      toastText: s.toast,
+      allDone: pending.length === 0,
+      doneSummary: 'You approved ' + approvedN + ' and sent ' + (done - approvedN) + ' back.',
+      reset: () => this.setState({ verdict: {}, picked: 6, toast: '', noteOpen: false }),
+      hasItem: pending.length > 0,
+      c,
+      riskStyle: 'padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 600; white-space: nowrap; background: ' + riskTone[0] + '; color: ' + riskTone[1],
+      sensStyle: 'padding: 14px 16px; border-radius: 12px; ' + (c.sens ? 'background: #FDF3E7' : 'background: #FFFFFF; border: 1px solid #E4E1D8'),
+      noteOpen: s.noteOpen,
+      backLabel: s.noteOpen ? 'Send to Ronin' : 'Send back',
+      approve,
+      sendBack
+    };
+  }
+}
+</script>
+</body>
+</html>

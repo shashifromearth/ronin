@@ -71,8 +71,11 @@ policy. This document lists every guard, where it is enforced, and the limits yo
   people use it.
 * **`--allow-sensitive` applies only to the run executed by that same command** (it requires
   `--wait`). Approvals are not persisted for another process to pick up.
-* **`ronin serve` resumes interrupted runs at startup.** Do not run `ronin serve` while a
-  `ronin run --wait` for the same lane is still running in another terminal.
+* **`ronin serve` resumes interrupted runs at startup.** A run that another process on the same
+  computer is still executing (`ronin run --wait`, a second `serve`) holds a lock file in
+  `<data_dir>/locks` and is left alone; the OS drops the lock if that process dies, so crashed runs
+  still resume. Processes on *different* computers sharing one Mongo store cannot see each other's
+  locks: run one `serve` per store.
 * **Prompt injection.** Ticket text, code and memory reach the model. Ronin limits the blast radius
   (capabilities, worktree confinement, command denylist, scrubbed env, draft-only outputs,
   budgets) rather than trying to detect injection.
@@ -129,4 +132,4 @@ policy. This document lists every guard, where it is enforced, and the limits yo
 
 ## Reporting
 
-Treat a way to make Ronin send, push, merge or promote without a human as a security bug.
+Treat a way to make Ronin send, push, merge or promote without a human as a security bug. Report it privately as described in [SECURITY.md](SECURITY.md).

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · Today</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+@keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+.pulse{animation:pulse 1.5s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.pulse{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 1100px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 240px; box-sizing: border-box; padding: 24px 14px; background: #EFEDE6; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#0F6461"></rect><path d="M8 19 L14 8 L20 19 Z" fill="none" stroke="#F7F6F2" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Ronin</span>
+    </div>
+    <a href="Main.dc.html" aria-current="page" style="display: flex; justify-content: space-between; padding: 12px; border-radius: 10px; background: #FFFFFF; color: #1C1B19; text-decoration: none; font-weight: 600">Today <span style="background: #B45309; color: #FFFFFF; border-radius: 99px; padding: 0 8px; font-size: 13px; line-height: 22px">1</span></a>
+    <a href="History.dc.html" style="padding: 12px; border-radius: 10px; color: #1C1B19; text-decoration: none">History</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Review.dc.html" style="padding: 12px; border-radius: 10px; color: #5E5B53; text-decoration: none; font-size: 14px">Reviewer view</a>
+    <a href="Settings.dc.html" style="padding: 12px; border-radius: 10px; color: #5E5B53; text-decoration: none; font-size: 14px">Settings</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 40px 40px; display: flex; flex-direction: column; gap: 22px; max-width: 1040px">
+    <sc-if value="{{showBanner}}" hint-placeholder-val="{{ true }}">
+      <div role="status" style="display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 10px; background: #FFFFFF; border: 1px solid #E4E1D8; font-size: 14px">
+        <span>While you were away: <strong>Ravi approved 2 tasks</strong>, and one reply is waiting for your OK.</span>
+        <button type="button" aria-label="Dismiss" onClick="{{hideBanner}}" style="min-width: 36px; min-height: 36px; border: 0; background: transparent; font-size: 18px; color: #5E5B53; cursor: pointer">×</button>
+      </div>
+    </sc-if>
+
+    <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px">
+      <div style="min-width: 0">
+        <p style="margin: 0 0 4px; color: #5E5B53; font-size: 14px">Sunday, 6 December · Supplier Onboarding service</p>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em">{{headline}}</h1>
+      </div>
+      <sc-if value="{{canStartAll}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+          <button type="button" onClick="{{startAll}}" style="min-height: 52px; padding: 0 26px; border-radius: 12px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 17px; font-weight: 600; cursor: pointer">{{startAllLabel}}</button>
+          <span style="font-size: 13px; color: #5E5B53">One at a time, about {{totalMins}} min, or <button type="button" onClick="{{spread}}" style="padding: 0; border: 0; background: transparent; color: #0F6461; font-size: 13px; text-decoration: underline; cursor: pointer">spread them over the day</button></span>
+        </div>
+      </sc-if>
+    </header>
+
+    <sc-if value="{{hasScheduled}}" hint-placeholder-val="{{ false }}">
+      <p role="status" style="margin: 0; padding: 12px 16px; border-radius: 12px; background: #FFFFFF; border: 1px solid #E4E1D8; font-size: 15px">{{scheduleNote}} Keep the computer on; Ronin keeps it awake until the last one starts, and you’ll get a notification only if one needs you.</p>
+    </sc-if>
+    <sc-if value="{{needsYou}}" hint-placeholder-val="{{ true }}">
+      <section aria-label="Needs you" style="padding: 18px 20px; border-radius: 14px; background: #FDF3E7; border: 1px solid #F1D3AE; display: flex; flex-direction: column; gap: 12px">
+        <p style="margin: 0; font-size: 13px; font-weight: 600; color: #8A3F06">NEEDS YOU · issue #1 · Ronin wrote a reply to a question</p>
+        <blockquote style="margin: 0; padding: 12px 14px; border-radius: 10px; background: #FFFFFF; font-size: 15px; line-height: 1.5">A supplier goes to human review when the tax ID check fails, when the name match is below 85%, or when the address is a P.O. Box. The rules are in docs/design.md, section 4.</blockquote>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+          <button type="button" onClick="{{postReply}}" style="min-height: 46px; padding: 0 20px; border-radius: 10px; border: 0; background: #B45309; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Post this reply</button>
+          <button type="button" onClick="{{toggleChange}}" style="min-height: 46px; padding: 0 12px; border: 0; background: transparent; color: #8A3F06; font-size: 15px; text-decoration: underline; cursor: pointer">Change something</button>
+        </div>
+        <sc-if value="{{changeOpen}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <label for="change" style="flex-basis: 100%; font-size: 13px; font-weight: 600; color: #8A3F06">Tell Ronin what to change, in your own words</label>
+            <input id="change" placeholder="e.g. Mention that a reviewer can override it" style="flex: 1 1 300px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #E8C9A4; font-size: 16px; font-family: inherit">
+            <button type="button" onClick="{{postReply}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #B45309; background: #FFFFFF; color: #8A3F06; font-size: 15px; cursor: pointer">Rewrite it</button>
+          </div>
+        </sc-if>
+      </section>
+    </sc-if>
+    <sc-if value="{{replied}}" hint-placeholder-val="{{ false }}">
+      <p role="status" style="margin: 0; padding: 12px 16px; border-radius: 12px; background: #E3F1EF; color: #0A4644; font-size: 15px">Posted on issue #1 under your name. It’s in History if anyone asks.</p>
+    </sc-if>
+
+    <sc-if value="{{hasRunning}}" hint-placeholder-val="{{ false }}">
+      <a href="Working.dc.html" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 16px 20px; border-radius: 14px; background: #FFFFFF; border: 2px solid #0F6461; color: #1C1B19; text-decoration: none">
+        <span style="min-width: 0">
+          <span style="display: block; font-size: 13px; font-weight: 600; color: #0A4644">RONIN IS WORKING · {{run.key}}</span>
+          <span style="display: block; font-size: 17px; font-weight: 600; margin-top: 2px">{{run.title}}</span>
+          <span style="display: block; font-size: 14px; color: #4A4740; margin-top: 2px">Making the change · step 3 of 6 · 2 min so far</span>
+        </span>
+        <span style="display: flex; gap: 6px; align-items: center" aria-hidden="true">
+          <span style="width: 12px; height: 12px; border-radius: 99px; background: #0F6461"></span>
+          <span style="width: 12px; height: 12px; border-radius: 99px; background: #0F6461"></span>
+          <span class="pulse" style="width: 12px; height: 12px; border-radius: 99px; background: #0F6461"></span>
+          <span style="width: 12px; height: 12px; border-radius: 99px; background: #DEDBD2"></span>
+          <span style="width: 12px; height: 12px; border-radius: 99px; background: #DEDBD2"></span>
+          <span style="width: 12px; height: 12px; border-radius: 99px; background: #DEDBD2"></span>
+          <span style="margin-left: 10px; font-weight: 600; color: #0F6461">Watch →</span>
+        </span>
+      </a>
+    </sc-if>
+
+    <section aria-label="Your tasks" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #5E5B53">{{listHeading}}</h2>
+      <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 32px 24px; border-radius: 14px; background: #FFFFFF; border: 1px dashed #DEDBD2; text-align: center">
+          <p style="margin: 0 0 4px; font-size: 18px; font-weight: 600">You’re all caught up.</p>
+          <p style="margin: 0; font-size: 15px; color: #4A4740">New tasks show up here as soon as they’re assigned to you. Ronin checks every few minutes.</p>
+        </div>
+      </sc-if>
+      <sc-for list="{{tasks}}" as="t" hint-placeholder-count="4">
+        <article style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 16px 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid {{t.edge}}">
+          <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 5px">
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+              <span style="padding: 2px 10px; border-radius: 99px; background: #EFEDE6; font-size: 12px; font-weight: 600; color: #3F3C35">{{t.kind}}</span>
+              <span style="{{t.projectStyle}}">{{t.projectLabel}}</span>
+              <span style="font-size: 13px; color: #5E5B53">{{t.key}} · {{t.source}} · about {{t.mins}} min</span>
+            </div>
+            <h3 style="margin: 0; font-size: 17px; font-weight: 600">{{t.title}}</h3>
+            <p style="margin: 0; font-size: 14px; color: #4A4740">{{t.plain}}</p>
+          </div>
+          <sc-if value="{{t.ready}}" hint-placeholder-val="{{ true }}">
+            <span style="display: flex; gap: 8px; align-items: center">
+              <button type="button" onClick="{{t.openTimes}}" style="min-height: 44px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: #0A4644; font-size: 15px; cursor: pointer">Start later</button>
+              <button type="button" onClick="{{t.start}}" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid #0F6461; background: #FFFFFF; color: #0A4644; font-size: 15px; font-weight: 600; cursor: pointer">Start</button>
+            </span>
+          </sc-if>
+          <sc-if value="{{t.queued}}" hint-placeholder-val="{{ false }}">
+            <span style="display: flex; gap: 10px; align-items: center">
+              <span style="padding: 6px 12px; border-radius: 99px; background: #E3F1EF; color: #0A4644; font-size: 14px; font-weight: 600">Next in line</span>
+              <button type="button" onClick="{{t.cancel}}" style="min-height: 40px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; text-decoration: underline; cursor: pointer">Not today</button>
+            </span>
+          </sc-if>
+          <sc-if value="{{t.scheduled}}" hint-placeholder-val="{{ false }}">
+            <span style="display: flex; gap: 10px; align-items: center">
+              <span style="padding: 6px 12px; border-radius: 99px; background: #E8EEF9; color: #24407A; font-size: 14px; font-weight: 600; white-space: nowrap">Starts at {{t.at}}</span>
+              <button type="button" onClick="{{t.openTimes}}" style="min-height: 40px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; text-decoration: underline; cursor: pointer">Change</button>
+            </span>
+          </sc-if>
+          <sc-if value="{{t.timesOpen}}" hint-placeholder-val="{{ false }}">
+            <div style="flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; border-radius: 10px; background: #F3F1EA">
+              <span style="font-size: 14px; font-weight: 600; margin-right: 4px">Start it at</span>
+              <button type="button" onClick="{{t.at11}}" style="min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">11:00</button>
+              <button type="button" onClick="{{t.at13}}" style="min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">13:00</button>
+              <button type="button" onClick="{{t.at15}}" style="min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">15:00</button>
+              <button type="button" onClick="{{t.at20}}" style="min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 14px; cursor: pointer">Tonight, 20:00</button>
+              <label style="display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: #4A4740">Other<input type="time" value="16:30" style="min-height: 38px; padding: 0 8px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-family: inherit"></label>
+              <button type="button" onClick="{{t.closeTimes}}" style="min-height: 40px; padding: 0 8px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">{{t.closeLabel}}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{t.needsProject}}" hint-placeholder-val="{{ false }}">
+            <div style="flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 10px; background: #FDF3E7; border: 1px solid #F1D3AE">
+              <p style="margin: 0; font-size: 15px"><strong>Which project is this for?</strong> The task in Azure Boards doesn’t say, so Ronin won’t guess silently.</p>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+                <button type="button" onClick="{{t.useGuess}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #B45309; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Reporting service</button>
+                <span style="font-size: 13px; color: #8A3F06">Ronin’s guess: the task mentions the nightly export</span>
+                <button type="button" onClick="{{t.pickFolder}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #B45309; background: #FFFFFF; color: #8A3F06; font-size: 15px; cursor: pointer">Pick its folder…</button>
+              </div>
+              <p style="margin: 0; font-size: 13px; color: #8A3F06">Ronin remembers your choice for every task from the same board area, so you answer this once.</p>
+            </div>
+          </sc-if>
+        </article>
+      </sc-for>
+    </section>
+
+    <section aria-label="With the reviewer" style="border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+      <button type="button" aria-expanded="{{waitOpenStr}}" onClick="{{toggleWait}}" style="width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 52px; padding: 0 20px; border: 0; background: transparent; font-size: 15px; font-weight: 600; color: #1C1B19; cursor: pointer; text-align: left">
+        <span>With your reviewer · 2 tasks · nothing for you to do</span><span style="color: #5E5B53">{{waitArrow}}</span>
+      </button>
+      <sc-if value="{{waitOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 0 20px 12px">
+          <sc-for list="{{waiting}}" as="w" hint-placeholder-count="2">
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #EFEDE6; font-size: 14px">
+              <span style="min-width: 0">#{{w.num}} {{w.title}} <span style="color: #5E5B53">· sent {{w.ago}}</span></span>
+              <button type="button" onClick="{{w.nudge}}" style="min-height: 36px; border: 0; background: transparent; color: #0F6461; font-size: 14px; cursor: pointer">{{w.nudgeLabel}}</button>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center">
+      <p style="margin: 0; font-size: 13px; color: #5E5B53">Ronin only works on tasks you start, and every change goes to your reviewer before it can be used.</p>
+      <button type="button" onClick="{{toggleEmpty}}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px dashed #B9B5AA; background: transparent; color: #5E5B53; font-size: 13px; cursor: pointer">{{emptyLabel}}</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { status: {}, at: {}, times: null, mapped: {}, replied: false, changeOpen: false, banner: true, waitOpen: false, nudged: {}, empty: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const all = [
+      { id: 'SUP-2', key: '#2', source: 'GitHub', project: 'Supplier Onboarding', kind: 'Fix a bug', mins: 5, title: 'Company names ending in “& Co” are not matched', plain: '“Smith & Co” should match the supplier “Smith”, but it doesn’t today.' },
+      { id: 'PAY-41', key: 'PAY-41', source: 'Jira', project: 'Payments API', kind: 'Small change', mins: 6, title: 'Show the invoice number in the receipt email', plain: 'Customers ask which invoice a receipt is for. Add the number to the email.' },
+      { id: 'SUP-4', key: '#4', source: 'GitHub', project: 'Supplier Onboarding', kind: 'Small change', mins: 5, title: 'Treat “P.O. Box” the same as “PO Box”', plain: 'Two ways of writing the same address should count as one.' },
+      { id: 'OPS-7', key: 'OPS-7', source: 'Azure Boards', project: null, kind: 'Fix a bug', mins: 7, title: 'Nightly export stops when one row is bad', plain: 'One broken row should be skipped and reported, not stop the whole export.' },
+      { id: 'SUP-5', key: '#5', source: 'GitHub', project: 'Supplier Onboarding', kind: 'Write docs', mins: 4, title: 'Explain how scanned digits are repaired', plain: 'Describe how letters misread as digits (O as 0) are fixed.' }
+    ];
+    const projectOf = (t) => t.project || s.mapped[t.id] || null;
+    const st = (id) => s.status[id] || 'ready';
+    const runningTask = all.find((t) => st(t.id) === 'running');
+    const startable = all.filter((t) => st(t.id) === 'ready' && projectOf(t));
+    const set = (patch, extra) => this.setState({ status: { ...s.status, ...patch }, times: null, ...(extra || {}) });
+    const startAll = () => {
+      const patch = {};
+      let busy = !!runningTask;
+      startable.forEach((t) => { patch[t.id] = busy ? 'queued' : 'running'; busy = true; });
+      set(patch);
+    };
+    const slots = ['11:00', '13:00', '15:00', '17:00', '19:00'];
+    const spread = () => {
+      const patch = {}; const at = { ...s.at };
+      startable.forEach((t, i) => { patch[t.id] = 'scheduled'; at[t.id] = slots[i] || '20:00'; });
+      set(patch, { at });
+    };
+    const schedule = (t, time) => set({ [t.id]: 'scheduled' }, { at: { ...s.at, [t.id]: time } });
+    const shown = s.empty ? [] : all.filter((t) => st(t.id) !== 'running');
+    const queuedCount = all.filter((t) => st(t.id) === 'queued').length;
+    const scheduled = all.filter((t) => st(t.id) === 'scheduled').sort((a, b) => s.at[a.id].localeCompare(s.at[b.id]));
+    const waiting = [
+      { num: 7, title: 'Dangling “and” after a legal suffix', ago: '5 min ago' },
+      { num: 6, title: '“P.O. Box” matching', ago: '22 min ago' }
+    ];
+    let headline = 'Good morning, Asha. 5 tasks in 3 projects today.';
+    if (s.empty) headline = 'Good morning, Asha. Nothing to do yet.';
+    else if (runningTask) headline = 'Ronin is on it. ' + (queuedCount ? queuedCount + ' more in line.' : 'Nothing else in line.');
+    else if (scheduled.length) headline = scheduled.length + (scheduled.length === 1 ? ' task' : ' tasks') + ' planned for today.';
+    return {
+      headline,
+      showBanner: s.banner && !s.empty,
+      hideBanner: () => this.setState({ banner: false }),
+      canStartAll: !s.empty && startable.length > 0,
+      startAll,
+      spread,
+      startAllLabel: startable.length > 1 ? 'Let Ronin do all ' + startable.length : 'Let Ronin do it',
+      totalMins: startable.reduce((n, t) => n + t.mins, 0),
+      hasScheduled: !s.empty && scheduled.length > 0,
+      scheduleNote: scheduled.length ? 'Planned: ' + scheduled.map((t) => t.key + ' at ' + s.at[t.id]).join(', ') + '.' : '',
+      needsYou: !s.replied && !s.empty,
+      replied: s.replied,
+      postReply: () => this.setState({ replied: true, changeOpen: false }),
+      changeOpen: s.changeOpen,
+      toggleChange: () => this.setState({ changeOpen: !s.changeOpen }),
+      hasRunning: !!runningTask && !s.empty,
+      run: runningTask || all[0],
+      empty: s.empty,
+      listHeading: runningTask && !s.empty ? 'IN LINE AND READY' : 'ASSIGNED TO YOU',
+      tasks: shown.map((t) => {
+        const proj = projectOf(t);
+        const state = st(t.id);
+        return {
+          ...t,
+          projectLabel: proj || 'Project not known',
+          projectStyle: 'padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; ' + (proj ? 'background: #E3F1EF; color: #0A4644' : 'background: #FDF3E7; color: #8A3F06'),
+          edge: proj ? '#E4E1D8' : '#F1D3AE',
+          needsProject: !proj,
+          useGuess: () => this.setState({ mapped: { ...s.mapped, [t.id]: 'Reporting service' } }),
+          pickFolder: () => this.setState({ mapped: { ...s.mapped, [t.id]: 'reporting-service (C:\\Code)' } }),
+          ready: state === 'ready' && !!proj && s.times !== t.id,
+          queued: state === 'queued',
+          scheduled: state === 'scheduled' && s.times !== t.id,
+          at: s.at[t.id] || '',
+          timesOpen: s.times === t.id,
+          openTimes: () => this.setState({ times: t.id }),
+          closeTimes: () => state === 'scheduled' ? set({ [t.id]: 'ready' }) : this.setState({ times: null }),
+          closeLabel: state === 'scheduled' ? 'Don’t schedule' : 'Cancel',
+          at11: () => schedule(t, '11:00'),
+          at13: () => schedule(t, '13:00'),
+          at15: () => schedule(t, '15:00'),
+          at20: () => schedule(t, '20:00'),
+          start: () => set({ [t.id]: runningTask ? 'queued' : 'running' }),
+          cancel: () => set({ [t.id]: 'ready' })
+        };
+      }),
+      waitOpen: s.waitOpen,
+      waitOpenStr: s.waitOpen ? 'true' : 'false',
+      waitArrow: s.waitOpen ? 'Hide' : 'Show',
+      toggleWait: () => this.setState({ waitOpen: !s.waitOpen }),
+      waiting: waiting.map((w) => ({
+        ...w,
+        nudgeLabel: s.nudged[w.num] ? 'Ravi was reminded' : 'Remind Ravi',
+        nudge: () => this.setState({ nudged: { ...s.nudged, [w.num]: true } })
+      })),
+      toggleEmpty: () => this.setState({ empty: !s.empty }),
+      emptyLabel: s.empty ? 'Prototype: back to a busy morning' : 'Prototype: show an empty morning'
+    };
+  }
+}
+</script>
+</body>
+</html>

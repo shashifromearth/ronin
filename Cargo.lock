@@ -2484,6 +2484,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "futures-util",
  "http-body-util",
  "ronin-core",
  "ronin-modes",

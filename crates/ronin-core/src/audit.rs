@@ -30,6 +30,8 @@ str_enum! {
     pub enum AuditAction {
         TaskPulled => "task_pulled",
         RunQueued => "run_queued",
+        /// A queued run's start time changed: planned for later, or told to start now.
+        RunPlanned => "run_planned",
         RunTransition => "run_transition",
         StepFailed => "step_failed",
         ArtifactCreated => "artifact_created",
@@ -60,6 +62,14 @@ str_enum! {
         /// A label or comment asked for a run and was not acted on: who asked is not allowed, an
         /// unknown command, a limit (subject: the event id).
         TriggerRefused => "trigger_refused",
+        /// Autopilot was turned on or off, changed, or paused itself (subject: on, off, paused).
+        AutopilotChanged => "autopilot_changed",
+        /// Autopilot queued a task (subject: the task key).
+        AutopilotPicked => "autopilot_picked",
+        /// Autopilot passed a task over, and why (subject: the task key).
+        AutopilotSkipped => "autopilot_skipped",
+        /// Ronin was put to sleep (nothing starts until it wakes) or woke up (subject: asleep, awake).
+        SleepChanged => "sleep_changed",
     }
 }
 

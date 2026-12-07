@@ -3,3 +3,7 @@
 .env
 *.log
 /dist
+/desktop/target
+/desktop/gen
+/.claude
+/test-reports

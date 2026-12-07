@@ -209,6 +209,16 @@ impl LocalGit {
         Ok(dir)
     }
 
+    /// No changes and no untracked files: switching branches loses nothing.
+    async fn is_clean(&self, dir: &Path) -> Result<bool> {
+        Ok(self
+            .git
+            .ok(dir, &["status", "--porcelain", "--untracked-files=all"])
+            .await?
+            .trim()
+            .is_empty())
+    }
+
     async fn current_branch(&self, dir: &Path) -> Result<String> {
         Ok(self
             .git
@@ -329,15 +339,29 @@ impl ScmProvider for LocalGit {
             task_key: task_key.to_string(),
         };
 
-        // Resuming: the worktree is already there on the right branch.
+        // Resuming: the worktree is already there on the right branch. Another mode on the same
+        // task left it on its own branch: a clean one switches over (that branch and its commits
+        // stay), one holding uncommitted work is never touched.
+        let mut reuse = false;
         if worktree.path.exists() {
-            if self.is_repo(&worktree.path).await && self.current_branch(&worktree.path).await? == branch {
+            if !self.is_repo(&worktree.path).await {
+                return Err(RoninError::Config(format!(
+                    "`{}` exists but is not a git worktree; remove it by hand",
+                    worktree.path.display()
+                )));
+            }
+            let current = self.current_branch(&worktree.path).await?;
+            if current == branch {
                 return Ok(worktree);
             }
-            return Err(RoninError::Config(format!(
-                "`{}` exists but is not the worktree for `{branch}`; remove it by hand",
-                worktree.path.display()
-            )));
+            if !self.is_clean(&worktree.path).await? {
+                return Err(RoninError::Config(format!(
+                    "`{}` holds uncommitted work on `{current}`; finish or discard it there before a run on \
+                     `{branch}`",
+                    worktree.path.display()
+                )));
+            }
+            reuse = true;
         }
 
         let remote = self.has_remote(&source).await?;
@@ -356,6 +380,17 @@ impl ScmProvider for LocalGit {
                 format!("{repo}@{}", repo.default_branch),
             ));
         };
+
+        if reuse {
+            let dir = &worktree.path;
+            if self.has_ref(&source, &format!("refs/heads/{branch}")).await? {
+                self.git.ok(dir, &["switch", branch]).await?;
+            } else {
+                self.git.ok(dir, &["switch", "--no-track", "-c", branch, &base]).await?;
+            }
+            tracing::info!(%repo, %branch, path = %dir.display(), "worktree switched to a new branch");
+            return Ok(worktree);
+        }
 
         self.git.ok(&source, &["worktree", "prune"]).await?;
         if let Some(parent) = worktree.path.parent() {

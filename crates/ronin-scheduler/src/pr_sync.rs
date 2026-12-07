@@ -8,14 +8,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ronin_core::Result;
 use ronin_core::audit::{Actor, AuditAction, AuditEntry};
 use ronin_core::context::Services;
 use ronin_core::ids::{RunId, TaskId};
+use ronin_core::policy::Approval;
+use ronin_core::repo::{RepoRef, ScmKind};
 use ronin_core::run::Run;
 use ronin_core::timeline::{self, PrInfo};
 use ronin_core::traits::scm::{ChecksState, PullRequest, ReviewState};
 use ronin_core::traits::store::RunFilter;
+use ronin_core::{Result, RoninError};
 use serde::Serialize;
 use serde_json::json;
 
@@ -39,6 +41,62 @@ fn changed(seen: &PrInfo, live: &PullRequest) -> bool {
     seen.state != live.state.as_str()
         || !same(seen.checks.as_deref(), live.checks.as_str())
         || !same(seen.review.as_deref(), live.review.as_str())
+}
+
+/// `https://github.com/acme/api/pull/17` (any page under it), `acme/api#17` or
+/// `github:acme/api#17`.
+pub fn parse_pr_ref(text: &str) -> Result<(RepoRef, u64)> {
+    let text = text.trim();
+    let invalid = || RoninError::invalid_input(format!("expected a PR URL or owner/repo#N, got `{text}`"));
+    if let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) {
+        let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
+        if let [_host, owner, name, "pull", number, ..] = parts.as_slice() {
+            let number = number.parse().map_err(|_| invalid())?;
+            return Ok((RepoRef::new(ScmKind::GitHub, *owner, *name), number));
+        }
+        return Err(invalid());
+    }
+    let (repo, number) = text.rsplit_once('#').ok_or_else(invalid)?;
+    Ok((repo.parse()?, number.parse().map_err(|_| invalid())?))
+}
+
+/// What [`mark_ready`] did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MarkReady {
+    pub pull_request: PullRequest,
+    /// False when it was not a draft any more: nothing changed.
+    pub changed: bool,
+}
+
+/// A human takes a draft PR Ronin opened out of draft. Recorded in the audit log under `who`, on
+/// the timeline of the task whose run opened it. `how` says where they did it (`ronin pr
+/// mark-ready`, the desktop app).
+pub async fn mark_ready(services: &Services, pr: &str, who: &str, how: &str) -> Result<MarkReady> {
+    let (repo, number) = parse_pr_ref(pr)?;
+    let scm = services.scm(repo.provider)?;
+    let current = scm.get_pull_request(&repo, number).await?;
+    if !current.is_draft() {
+        return Ok(MarkReady {
+            pull_request: current,
+            changed: false,
+        });
+    }
+    let approval = Approval::human(who.to_string(), Some(how.to_string()));
+    let ready = scm.mark_ready(&current, &approval).await?;
+    let mut entry = AuditEntry::new(
+        Actor::Human { id: who.to_string() },
+        AuditAction::PrMarkedReady,
+        ready.url.clone(),
+    )
+    .with_details(json!({ "number": ready.number, "repo": repo.to_string() }));
+    if let Some((run, task)) = run_for_pull_request(services, &ready.url).await? {
+        entry = entry.with_run(run).with_task(task);
+    }
+    services.store.append(entry).await?;
+    Ok(MarkReady {
+        pull_request: ready,
+        changed: true,
+    })
 }
 
 /// The run that opened the PR at `url`, if a run did.

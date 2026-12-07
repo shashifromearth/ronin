@@ -14,12 +14,12 @@ use ronin_core::mode::ModeKind;
 use ronin_core::repo::{RepoRef, ScmKind};
 use ronin_core::report::{Escalation, EscalationTrigger, StatusCard, TerminatorStatus};
 use ronin_core::run::{Run, RunState};
-use ronin_core::task::Task;
+use ronin_core::task::{Task, TrackerKind};
 use ronin_core::traits::llm::{ChatMessage, ChatRequest};
 use ronin_core::traits::mode::{AgentMode, ModeOutcome};
 use ronin_core::traits::store::{ArtifactFilter, ArtifactStore, AuditLog, RunStore};
 use ronin_core::{Result, RoninError};
-use ronin_scheduler::{ModeResolver, RunRequest, Scheduler, SchedulerConfig};
+use ronin_scheduler::{Autopilot, AutopilotSettings, ModeResolver, RunRequest, Scheduler, SchedulerConfig};
 use tokio::sync::Semaphore;
 
 fn card(text: &str) -> StatusCard {
@@ -42,6 +42,8 @@ enum Behavior {
     SpendLlm,
     /// Takes idempotent steps until cancelled.
     Spin,
+    /// Fails for good (not a transient error).
+    Fail,
 }
 
 struct TestMode(Behavior);
@@ -90,6 +92,14 @@ impl AgentMode for TestMode {
                     })
                     .await?;
                 }
+            }
+            Behavior::Fail => {
+                return Err(RoninError::Provider {
+                    provider: "llm".into(),
+                    message: "401 Unauthorized: the key was revoked".into(),
+                    status: Some(401),
+                    retryable: false,
+                });
             }
             Behavior::Escalate => unreachable!("preflight escalates"),
         }
@@ -376,6 +386,54 @@ async fn interrupted_runs_resume_after_a_restart() {
     assert_eq!(sched.run_now(run.id).await.unwrap().run.state, RunState::Completed);
 }
 
+/// A second process (`ronin serve` starting while `ronin run --wait` works) must not take over a
+/// run that is still executing; a run nobody holds is recovered as before.
+#[tokio::test]
+async fn a_run_executing_in_another_process_is_not_recovered() {
+    let kit = MockKit::new();
+    let locks = std::env::temp_dir().join(format!("ronin-run-locks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&locks);
+    let config = SchedulerConfig {
+        poll_interval_ms: 20,
+        retry_backoff_secs: 0,
+        ..SchedulerConfig::default()
+    };
+    let gate = Arc::new(Semaphore::new(0));
+    let mode: Arc<dyn AgentMode> = Arc::new(TestMode(Behavior::Gate(gate.clone())));
+    let worker = Arc::new(
+        Scheduler::new(Arc::new(kit.services()), resolver(mode.clone()), config.clone()).with_run_locks(&locks),
+    );
+    let starting = Arc::new(Scheduler::new(Arc::new(kit.services()), resolver(mode), config).with_run_locks(&locks));
+
+    let live = worker
+        .enqueue(&task_in("PROJ-31", "api"), RunRequest::new(ModeKind::Development))
+        .await
+        .unwrap();
+    let running = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.run_now(live.id).await }
+    });
+    wait_for(&kit, live.id, |s| s == RunState::Executing).await;
+
+    // A run a crash left behind: active in the store, no process holds its lock.
+    let task = task_in("PROJ-32", "web");
+    let mut crashed = Run::new(&task, ModeKind::Development, Budget::default());
+    for state in [RunState::Preparing, RunState::Planning, RunState::Executing] {
+        crashed.transition(state, None).unwrap();
+    }
+    ronin_core::traits::store::TaskStore::upsert_task(kit.store.as_ref(), &task)
+        .await
+        .unwrap();
+    kit.store.insert_run(&crashed).await.unwrap();
+
+    assert_eq!(starting.recover_interrupted().await.unwrap(), vec![crashed.id]);
+    assert_eq!(kit.store.get_run(live.id).await.unwrap().state, RunState::Executing);
+
+    gate.add_permits(2);
+    assert_eq!(running.await.unwrap().unwrap().run.state, RunState::Completed);
+    let _ = std::fs::remove_dir_all(&locks);
+}
+
 #[tokio::test]
 async fn shutdown_sends_running_work_back_to_the_queue() {
     let kit = MockKit::new();
@@ -536,4 +594,223 @@ async fn serve_syncs_pull_requests_in_the_background() {
     let _ = stop.send(());
     serving.await.unwrap().unwrap();
     assert!(recorded, "the first pass runs when serving starts");
+}
+
+fn autopilot_kit(behavior: Behavior, keys: &[&str]) -> (MockKit, Arc<Scheduler>, std::path::PathBuf) {
+    let kit = MockKit::new();
+    let now = chrono::Utc::now();
+    for (i, key) in keys.iter().enumerate() {
+        let mut t = task_in(key, "api");
+        t.assignee = Some("asha".into());
+        t.created_at = now - chrono::Duration::days(10 - i as i64);
+        kit.tracker.add(t);
+    }
+    let mut theirs = task_in("PROJ-99", "api");
+    theirs.assignee = Some("ravi".into());
+    kit.tracker.add(theirs);
+    let dir = std::env::temp_dir().join(format!("ronin-autopilot-{}", RunId::new()));
+    let path = dir.join("autopilot.json");
+    let config = SchedulerConfig {
+        poll_interval_ms: 20,
+        retry_backoff_secs: 0,
+        ..SchedulerConfig::default()
+    };
+    let sched = Arc::new(
+        Scheduler::new(Arc::new(kit.services()), resolver(Arc::new(TestMode(behavior))), config).with_autopilot(&path),
+    );
+    (kit, sched, path)
+}
+
+fn asha() -> AutopilotSettings {
+    AutopilotSettings {
+        assignee: Some("asha".into()),
+        tracker: Some(TrackerKind::Jira),
+        ..AutopilotSettings::default()
+    }
+}
+
+#[tokio::test]
+async fn autopilot_works_through_assigned_tasks_one_after_another() {
+    use ronin_core::audit::AuditAction;
+    let (kit, sched, path) = autopilot_kit(Behavior::Gate(Arc::new(Semaphore::new(100))), &["PROJ-1", "PROJ-2"]);
+    let ap = Arc::clone(sched.autopilot());
+    assert!(ap.step(&sched).await.unwrap().is_none(), "off: does nothing");
+    ap.turn_on(&sched, asha(), "asha").await.unwrap();
+
+    let first = ap
+        .step(&sched)
+        .await
+        .unwrap()
+        .expect("picks the oldest of asha's tasks");
+    assert_eq!(kit.store.get_run(first).await.unwrap().task_key, "PROJ-1");
+    assert!(ap.step(&sched).await.unwrap().is_none(), "one at a time");
+    assert_eq!(sched.run_now(first).await.unwrap().run.state, RunState::Completed);
+
+    let second = ap
+        .step(&sched)
+        .await
+        .unwrap()
+        .expect("right after a task settles, not at the next interval");
+    assert_eq!(kit.store.get_run(second).await.unwrap().task_key, "PROJ-2");
+    sched.run_now(second).await.unwrap();
+    assert!(ap.step(&sched).await.unwrap().is_none(), "nothing left of asha's");
+
+    let status = ap.status(&sched).await.unwrap();
+    assert!(status.on);
+    assert_eq!(status.report.done.len(), 2);
+    assert_eq!(status.today_tasks, 2);
+    assert_eq!(status.report.skipped.len(), 2, "both done: waiting for review");
+    assert!(status.doing.contains("next check"), "{}", status.doing);
+
+    // A restart picks up where it was.
+    assert!(Autopilot::load(Some(path.clone())).is_on());
+
+    let off = ap.turn_off(&sched, "asha", false).await.unwrap();
+    assert!(!off.on);
+    assert_eq!(off.report.done.len(), 2, "the report stays for when they come back");
+    assert!(!Autopilot::load(Some(path.clone())).is_on());
+
+    let audit = kit.store.list_audit(0, 500).await.unwrap();
+    let count = |a: AuditAction| audit.iter().filter(|e| e.entry.action == a).count();
+    assert_eq!(count(AuditAction::AutopilotChanged), 2, "on and off");
+    assert_eq!(count(AuditAction::AutopilotPicked), 2);
+    assert!(
+        audit
+            .iter()
+            .any(|e| e.entry.action == AuditAction::RunQueued && e.entry.details["requested_by"] == "autopilot")
+    );
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[tokio::test]
+async fn autopilot_pauses_after_failures_in_a_row_and_resumes_when_turned_on_again() {
+    let (_kit, sched, path) = autopilot_kit(Behavior::Fail, &["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4"]);
+    let ap = Arc::clone(sched.autopilot());
+    let settings = AutopilotSettings { max_tries: 1, ..asha() };
+    ap.turn_on(&sched, settings.clone(), "asha").await.unwrap();
+    for _ in 0..3 {
+        let id = ap.step(&sched).await.unwrap().expect("a task");
+        let _ = sched.run_now(id).await;
+    }
+    assert!(ap.step(&sched).await.unwrap().is_none());
+    let status = ap.status(&sched).await.unwrap();
+    assert!(
+        status.paused.as_deref().is_some_and(|p| p.contains("failed")),
+        "{status:?}"
+    );
+    assert_eq!(status.report.stopped.len(), 3);
+    assert!(status.doing.starts_with("Paused"));
+
+    let resumed = ap.turn_on(&sched, settings, "asha").await.unwrap();
+    assert!(resumed.paused.is_none());
+    assert_eq!(
+        resumed.report.stopped.len(),
+        3,
+        "turning on again keeps the report while on"
+    );
+    assert!(
+        ap.step(&sched).await.unwrap().is_some(),
+        "failures from before the resume don't pause it again"
+    );
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[tokio::test]
+async fn sleep_holds_everything_until_ronin_wakes() {
+    let kit = MockKit::new();
+    let dir = std::env::temp_dir().join(format!("ronin-sleep-{}", RunId::new()));
+    let path = dir.join("sleep.json");
+    let config = SchedulerConfig {
+        poll_interval_ms: 20,
+        retry_backoff_secs: 0,
+        ..SchedulerConfig::default()
+    };
+    let sched = Arc::new(
+        Scheduler::new(
+            Arc::new(kit.services()),
+            resolver(Arc::new(TestMode(Behavior::Spin))),
+            config,
+        )
+        .with_sleep(&path),
+    );
+    let working = sched
+        .enqueue(&task_in("PROJ-50", "api"), RunRequest::new(ModeKind::Development))
+        .await
+        .unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(sched.clone().serve(async {
+        let _ = stopped.await;
+    }));
+    wait_for(&kit, working.id, |s| s == RunState::Executing).await;
+
+    let past = chrono::Utc::now() - chrono::Duration::minutes(1);
+    assert!(sched.sleep().sleep(&sched, Some(past), "asha", false).await.is_err());
+    let until = chrono::Utc::now() + chrono::Duration::hours(10);
+    let asleep = sched.sleep().sleep(&sched, Some(until), "asha", true).await.unwrap();
+    assert!(asleep.asleep);
+    assert_eq!(asleep.until, Some(until));
+    // Stopped for sleep: back in the queue, not cancelled, and it stays there.
+    wait_for(&kit, working.id, |s| s == RunState::Queued).await;
+    let waiting = sched
+        .enqueue(&task_in("PROJ-51", "web"), RunRequest::new(ModeKind::Development))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(kit.store.get_run(working.id).await.unwrap().state, RunState::Queued);
+    assert_eq!(kit.store.get_run(waiting.id).await.unwrap().state, RunState::Queued);
+    let refused = sched.run_now(waiting.id).await.unwrap_err();
+    assert!(refused.to_string().contains("asleep"), "{refused}");
+    assert!(
+        ronin_scheduler::Sleep::load(Some(path.clone())).is_asleep(),
+        "a restart stays asleep"
+    );
+
+    let awake = sched.sleep().wake(&sched, "asha").await.unwrap();
+    assert!(!awake.asleep);
+    wait_for(&kit, working.id, |s| s == RunState::Executing).await;
+    wait_for(&kit, waiting.id, |s| s == RunState::Executing).await;
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+
+    let audit = kit.store.list_audit(0, 500).await.unwrap();
+    let sleeps: Vec<&str> = audit
+        .iter()
+        .filter(|e| e.entry.action == ronin_core::audit::AuditAction::SleepChanged)
+        .map(|e| e.entry.subject.as_str())
+        .collect();
+    assert_eq!(sleeps, ["asleep", "awake"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn autopilot_waits_while_ronin_sleeps_and_outside_its_working_hours() {
+    let (_kit, sched, path) = autopilot_kit(Behavior::Gate(Arc::new(Semaphore::new(100))), &["PROJ-1"]);
+    let ap = Arc::clone(sched.autopilot());
+    ap.turn_on(&sched, asha(), "asha").await.unwrap();
+    sched.sleep().sleep(&sched, None, "asha", false).await.unwrap();
+    assert!(ap.step(&sched).await.unwrap().is_none(), "asleep: nothing picked");
+    let status = ap.status(&sched).await.unwrap();
+    assert!(status.on, "still on while Ronin sleeps");
+    assert!(status.doing.contains("sleeps"), "{}", status.doing);
+
+    sched.sleep().wake(&sched, "asha").await.unwrap();
+    // Hours that start two hours from now: nothing new starts yet.
+    let local = chrono::Local::now();
+    let hhmm = |h: i64| (local + chrono::Duration::hours(h)).format("%H:%M").to_string();
+    let hours = AutopilotSettings {
+        hours: Some(ronin_scheduler::WorkHours {
+            from: hhmm(2),
+            to: hhmm(3),
+        }),
+        ..asha()
+    };
+    ap.turn_on(&sched, hours, "asha").await.unwrap();
+    assert!(ap.step(&sched).await.unwrap().is_none(), "outside working hours");
+    let status = ap.status(&sched).await.unwrap();
+    assert!(status.doing.contains("Outside working hours"), "{}", status.doing);
+    assert!(status.next_check.unwrap() > chrono::Utc::now() + chrono::Duration::minutes(100));
+
+    ap.turn_on(&sched, asha(), "asha").await.unwrap();
+    assert!(ap.step(&sched).await.unwrap().is_some(), "around the clock: picks");
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

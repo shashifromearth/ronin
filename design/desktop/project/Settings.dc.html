@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin · Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F2}
+a{color:#0F6461}a:hover{color:#0A4644}
+button,input{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #0F6461;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1000px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #1C1B19; background: #F7F6F2">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 240px; box-sizing: border-box; padding: 24px 14px; background: #EFEDE6; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#0F6461"></rect><path d="M8 19 L14 8 L20 19 Z" fill="none" stroke="#F7F6F2" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+      <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Ronin</span>
+    </div>
+    <a href="Main.dc.html" style="padding: 12px; border-radius: 10px; color: #1C1B19; text-decoration: none">Today</a>
+    <a href="History.dc.html" style="padding: 12px; border-radius: 10px; color: #1C1B19; text-decoration: none">History</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Review.dc.html" style="padding: 12px; border-radius: 10px; color: #5E5B53; text-decoration: none; font-size: 14px">Reviewer view</a>
+    <a href="Settings.dc.html" aria-current="page" style="padding: 12px; border-radius: 10px; background: #FFFFFF; color: #1C1B19; text-decoration: none; font-size: 14px; font-weight: 600">Settings</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 40px 40px; display: flex; flex-direction: column; gap: 18px; max-width: 1040px">
+    <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+      <div style="min-width: 0">
+        <h1 style="margin: 0 0 4px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 32px; line-height: 1.1; letter-spacing: -0.02em">Settings</h1>
+        <p style="margin: 0; font-size: 15px; color: #4A4740">{{summary}}</p>
+      </div>
+      <button type="button" onClick="{{recheck}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #DEDBD2; background: #FFFFFF; font-size: 15px; cursor: pointer">{{recheckLabel}}</button>
+    </header>
+
+    <div role="tablist" aria-label="Settings" style="display: flex; gap: 4px; border-bottom: 1px solid #DEDBD2; flex-wrap: wrap">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{tabConnections}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; gap: 18px">
+          <section style="padding: 6px 20px 8px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+            <h2 style="margin: 12px 0 2px; font-size: 16px; font-weight: 600">{{g1.title}}</h2>
+            <p style="margin: 0 0 6px; font-size: 14px; color: #5E5B53">{{g1.hint}}</p>
+            <sc-for list="{{g1.rows}}" as="r" hint-placeholder-count="3">
+              <div style="padding: 12px 0; border-top: 1px solid #EFEDE6; display: flex; flex-direction: column; gap: 10px">
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+                  <div style="flex: 1 1 280px; min-width: 0">
+                    <p style="margin: 0; font-size: 15px; font-weight: 600">{{r.name}}</p>
+                    <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740">{{r.detail}}</p>
+                  </div>
+                  <span style="{{r.chipStyle}}">{{r.chip}}</span>
+                  <sc-if value="{{r.hasAct}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" onClick="{{r.act}}" style="{{r.actStyle}}">{{r.actLabel}}</button>
+                  </sc-if>
+                </div>
+                <sc-if value="{{r.waiting}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 10px; background: #F3F1EA">
+                    <span style="flex: 1 1 280px; font-size: 14px">Your browser opened {{r.where}}. Sign in there, then come back.</span>
+                    <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">I’ve signed in</button>
+                    <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                  </div>
+                </sc-if>
+                <sc-if value="{{r.form}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 14px; border-radius: 10px; background: #F3F1EA">
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Jira site<input id="jira-site" value="https://acme.atlassian.net" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Your Jira email<input id="jira-email" value="asha@acme.com" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">API token<input id="jira-token" type="password" placeholder="Paste it here" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <p style="grid-column: 1 / -1; margin: 0; font-size: 13px; color: #5E5B53">Ronin guessed the site and email from your sign-in. <a href="Settings.dc.html">How to make a token</a>. The token is kept in Windows Credential Manager and never shown again.</p>
+                    <div style="grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap">
+                      <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Connect and test</button>
+                      <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+          <section style="padding: 6px 20px 8px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+            <h2 style="margin: 12px 0 2px; font-size: 16px; font-weight: 600">{{g2.title}}</h2>
+            <p style="margin: 0 0 6px; font-size: 14px; color: #5E5B53">{{g2.hint}}</p>
+            <sc-for list="{{g2.rows}}" as="r" hint-placeholder-count="3">
+              <div style="padding: 12px 0; border-top: 1px solid #EFEDE6; display: flex; flex-direction: column; gap: 10px">
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+                  <div style="flex: 1 1 280px; min-width: 0">
+                    <p style="margin: 0; font-size: 15px; font-weight: 600">{{r.name}}</p>
+                    <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740">{{r.detail}}</p>
+                  </div>
+                  <span style="{{r.chipStyle}}">{{r.chip}}</span>
+                  <sc-if value="{{r.hasAct}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" onClick="{{r.act}}" style="{{r.actStyle}}">{{r.actLabel}}</button>
+                  </sc-if>
+                </div>
+                <sc-if value="{{r.waiting}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 10px; background: #F3F1EA">
+                    <span style="flex: 1 1 280px; font-size: 14px">Your browser opened {{r.where}}. Sign in there, then come back.</span>
+                    <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">I’ve signed in</button>
+                    <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                  </div>
+                </sc-if>
+                <sc-if value="{{r.form}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 14px; border-radius: 10px; background: #F3F1EA">
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Jira site<input id="jira-site" value="https://acme.atlassian.net" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Your Jira email<input id="jira-email" value="asha@acme.com" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">API token<input id="jira-token" type="password" placeholder="Paste it here" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <p style="grid-column: 1 / -1; margin: 0; font-size: 13px; color: #5E5B53">Ronin guessed the site and email from your sign-in. <a href="Settings.dc.html">How to make a token</a>. The token is kept in Windows Credential Manager and never shown again.</p>
+                    <div style="grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap">
+                      <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Connect and test</button>
+                      <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+          <section style="padding: 6px 20px 8px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+            <h2 style="margin: 12px 0 2px; font-size: 16px; font-weight: 600">{{g3.title}}</h2>
+            <p style="margin: 0 0 6px; font-size: 14px; color: #5E5B53">{{g3.hint}}</p>
+            <sc-for list="{{g3.rows}}" as="r" hint-placeholder-count="3">
+              <div style="padding: 12px 0; border-top: 1px solid #EFEDE6; display: flex; flex-direction: column; gap: 10px">
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+                  <div style="flex: 1 1 280px; min-width: 0">
+                    <p style="margin: 0; font-size: 15px; font-weight: 600">{{r.name}}</p>
+                    <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740">{{r.detail}}</p>
+                  </div>
+                  <span style="{{r.chipStyle}}">{{r.chip}}</span>
+                  <sc-if value="{{r.hasAct}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" onClick="{{r.act}}" style="{{r.actStyle}}">{{r.actLabel}}</button>
+                  </sc-if>
+                </div>
+                <sc-if value="{{r.waiting}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 10px; background: #F3F1EA">
+                    <span style="flex: 1 1 280px; font-size: 14px">Your browser opened {{r.where}}. Sign in there, then come back.</span>
+                    <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">I’ve signed in</button>
+                    <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                  </div>
+                </sc-if>
+                <sc-if value="{{r.form}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 14px; border-radius: 10px; background: #F3F1EA">
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Jira site<input id="jira-site" value="https://acme.atlassian.net" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">Your Jira email<input id="jira-email" value="asha@acme.com" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #4A4740">API token<input id="jira-token" type="password" placeholder="Paste it here" style="min-height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid #DEDBD2; font-size: 16px; font-weight: 400"></label>
+                    <p style="grid-column: 1 / -1; margin: 0; font-size: 13px; color: #5E5B53">Ronin guessed the site and email from your sign-in. <a href="Settings.dc.html">How to make a token</a>. The token is kept in Windows Credential Manager and never shown again.</p>
+                    <div style="grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap">
+                      <button type="button" onClick="{{r.done}}" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #0F6461; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">Connect and test</button>
+                      <button type="button" onClick="{{r.cancel}}" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #5E5B53; font-size: 14px; cursor: pointer">Cancel</button>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+        <p style="margin: 0; font-size: 13px; color: #5E5B53">Ronin tests each connection for real (not only that a program is installed). Keys stay on this computer in Windows Credential Manager; programs like Copilot keep their own sign-in.</p>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{tabProject}}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 6px 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+        <sc-for list="{{project}}" as="p" hint-placeholder-count="4">
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 14px 0; border-top: {{p.rule}}">
+            <div style="min-width: 0">
+              <p style="margin: 0; font-size: 15px; font-weight: 600">{{p.name}}</p>
+              <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740; overflow-wrap: anywhere">{{p.value}}</p>
+            </div>
+            <span style="font-size: 13px; color: #5E5B53">{{p.how}}</span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{tabSafety}}" hint-placeholder-val="{{ false }}">
+      <section style="padding: 6px 20px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E1D8">
+        <sc-for list="{{safety}}" as="x" hint-placeholder-count="4">
+          <div style="display: flex; gap: 12px; padding: 14px 0; border-top: {{x.rule}}">
+            <span style="flex: 0 0 24px; height: 24px; border-radius: 99px; background: #E3F1EF; color: #0A4644; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700">✓</span>
+            <div style="min-width: 0">
+              <p style="margin: 0; font-size: 15px; font-weight: 600">{{x.name}}</p>
+              <p style="margin: 2px 0 0; font-size: 14px; color: #4A4740">{{x.detail}}</p>
+            </div>
+          </div>
+        </sc-for>
+        <p style="margin: 4px 0 14px; font-size: 13px; color: #5E5B53">These are set by your team’s reviewer in the project settings and can’t be turned off here.</p>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'connections', conn: { github: 'on', azure: 'off', jira: 'off', linear: 'off', copilot: 'on', claude: 'broken', ollama: 'on', slack: 'off' }, open: null, checked: false, asked: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const c = s.conn;
+    const set = (id, v) => this.setState({ conn: { ...c, [id]: v }, open: null });
+    const defs = {
+      github: { name: 'GitHub', on: 'Connected as you, using the GitHub sign-in on this computer. Supplier Onboarding service.', off: 'Not connected. Tasks and drafts on GitHub need it.', how: 'browser', where: 'GitHub' },
+      azure: { name: 'Azure Boards', on: 'Connected through the Azure sign-in on this computer.', off: 'Not connected. Use it if your team’s tasks are in Azure DevOps.', how: 'browser', where: 'Microsoft sign-in' },
+      jira: { name: 'Jira', on: 'Connected to acme.atlassian.net.', off: 'Not connected. Needs your Jira site and an API token.', how: 'form' },
+      linear: { name: 'Linear', on: 'Connected.', off: 'Not connected.', how: 'form' },
+      copilot: { name: 'GitHub Copilot', on: 'Signed in and tested. Writes the code for your tasks.', off: 'Not signed in.', how: 'browser', where: 'GitHub', inUse: true },
+      claude: { name: 'Claude Code', on: 'Signed in and tested.', off: 'Not installed.', broken: 'Installed, but this account can’t use it (its plan doesn’t include Claude Code).', how: 'browser', where: 'Claude sign-in' },
+      ollama: { name: 'Model on this computer (Ollama)', on: 'qwen2.5:7b is running. Slow here, so Ronin uses it for questions only.', off: 'Not running.', how: 'none' },
+      slack: { name: 'Slack', on: 'Connected. Messages are shown to you before they’re sent.', off: 'Not set up. Optional: lets Ronin draft updates for a channel.', how: 'form' }
+    };
+    const chip = (st) => st === 'on' ? ['Connected', '#E3F1EF', '#0A4644'] : st === 'broken' ? ['Can’t sign in', '#FDF3E7', '#8A3F06'] : ['Not connected', '#EFEDE6', '#4A4740'];
+    const row = (id) => {
+      const d = defs[id];
+      const st = c[id];
+      const k = chip(st);
+      const isOpen = s.open === id;
+      const primary = st !== 'on';
+      let actLabel = st === 'on' ? 'Disconnect' : st === 'broken' ? 'Ask your reviewer' : 'Connect';
+      let act = () => {
+        if (st === 'on') return set(id, 'off');
+        if (d.how === 'none') return set(id, 'on');
+        this.setState({ open: id });
+      };
+      if (st === 'broken') { actLabel = s.asked ? 'Reviewer asked' : 'Ask your reviewer'; act = () => this.setState({ asked: true }); }
+      return {
+        name: d.name + (d.inUse && st === 'on' ? ' · in use' : ''),
+        detail: st === 'on' ? d.on : st === 'broken' ? d.broken : d.off,
+        chip: k[0],
+        chipStyle: 'padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; background: ' + k[1] + '; color: ' + k[2],
+        hasAct: !isOpen,
+        actLabel,
+        act,
+        actStyle: 'min-height: 44px; min-width: 120px; padding: 0 16px; border-radius: 10px; font-size: 15px; cursor: pointer; ' + (primary && st !== 'broken' ? 'border: 0; background: #0F6461; color: #FFFFFF; font-weight: 600' : 'border: 1px solid #DEDBD2; background: #FFFFFF; color: #1C1B19'),
+        waiting: isOpen && d.how === 'browser',
+        form: isOpen && d.how === 'form',
+        where: d.where || '',
+        done: () => set(id, 'on'),
+        cancel: () => this.setState({ open: null })
+      };
+    };
+    const groups = [
+      { title: 'Where your tasks are', hint: 'Connect at least one. Ronin shows the tasks assigned to you from each.', rows: ['github', 'azure', 'jira', 'linear'].map(row) },
+      { title: 'Who writes the code', hint: 'Ronin uses the first one that works. You need at least one.', rows: ['copilot', 'claude', 'ollama'].map(row) },
+      { title: 'Where Ronin may post updates', hint: 'Optional.', rows: ['slack'].map(row) }
+    ];
+    const missing = ['github', 'azure', 'jira', 'linear'].every((x) => c[x] !== 'on') ? 'Connect a place for your tasks to get started.' : ['copilot', 'claude'].every((x) => c[x] !== 'on') ? 'Connect something to write the code.' : 'Everything Ronin needs is connected.';
+    const tabs = [['connections', 'Connections'], ['project', 'Project'], ['safety', 'Safety']];
+    const project = [
+      { name: 'Project', value: 'acme/supplier-onboarding-service', how: 'Found from this folder' },
+      { name: 'Main branch', value: 'main', how: 'Found on GitHub' },
+      { name: 'Automatic checks', value: 'python -m pytest -q (70 checks, 3 seconds)', how: 'Detected · Detect again' },
+      { name: 'You', value: 'Asha · started tasks · on this computer as asha', how: 'From your sign-in' }
+    ].map((p, i) => ({ ...p, rule: i === 0 ? '0' : '1px solid #EFEDE6' }));
+    const safety = [
+      { name: 'Drafts only', detail: 'Ronin opens draft PRs. Only your reviewer can mark one ready, and Ronin never merges.' },
+      { name: 'You see every message first', detail: 'Comments and Slack messages Ronin writes are posted only after you approve the exact text.' },
+      { name: 'Sensitive areas go to the reviewer', detail: 'Changes to sign-in, payments, infrastructure or database migrations always need the reviewer’s OK.' },
+      { name: 'A cost limit for every task', detail: 'Ronin stops a task that would cost more than $2.00 and asks.' }
+    ].map((x, i) => ({ ...x, rule: i === 0 ? '0' : '1px solid #EFEDE6' }));
+    return {
+      summary: missing,
+      recheck: () => this.setState({ checked: true }),
+      recheckLabel: s.checked ? 'Checked just now' : 'Check everything again',
+      tabs: tabs.map(([id, label]) => {
+        const on = s.tab === id;
+        return { label, on: on ? 'true' : 'false', pick: () => this.setState({ tab: id }),
+          style: 'min-height: 44px; padding: 0 16px; border: 0; margin-bottom: -1px; background: transparent; font-size: 15px; cursor: pointer; color: ' + (on ? '#1C1B19' : '#5E5B53') + '; font-weight: ' + (on ? '600' : '400') + '; border-bottom: 3px solid ' + (on ? '#0F6461' : 'transparent') };
+      }),
+      tabConnections: s.tab === 'connections',
+      tabProject: s.tab === 'project',
+      tabSafety: s.tab === 'safety',
+      g1: groups[0],
+      g2: groups[1],
+      g3: groups[2],
+      project,
+      safety
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# Ronin
+
+> Ronin is an open-source, self-hosted autonomous AI software engineer written in Rust (MIT license). It picks up tickets from Jira, GitHub Issues, Azure DevOps or Linear, plans the change, edits code in its own git worktree, runs the project's tests and linters, and opens a draft pull request on GitHub for a person to review. Ronin never merges, never marks a pull request ready, and never sends a message without human approval.
+
+Key facts:
+
+- Modes: development, bug_fix (failing test first), tester, docs, analysis, review, triage, status_reporter.
+- Models: Anthropic Claude, OpenAI, or any OpenAI-compatible server (Ollama, vLLM, LM Studio), so it can run fully locally.
+- Coding agents it can delegate the edit to: Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI, Aider.
+- Interfaces: `ronin` command-line tool, Ronin Desktop (Tauri 2; Windows, macOS, Linux), a local web dashboard and HTTP API, a terminal UI, and an MCP server for AI assistants (Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, Gemini CLI).
+- Autopilot works through tasks assigned to the user while they are away, within working hours and daily task and cost limits. Sleep pauses all activity until a set time or until woken.
+- GitHub triggers: label an issue `ronin:fix` or comment `/ronin fix`; polling, no webhook needed.
+- Safety: draft-only pull requests and messages, per-mode contracts, no shell, scrubbed environment, budgets checked before each model call, secret redaction, stops for sensitive areas (auth, payments, migrations), and a hash-chained audit log.
+- Install: `irm https://raw.githubusercontent.com/shashifromearth/ronin/main/install.ps1 | iex` (Windows) or `curl -fsSL https://raw.githubusercontent.com/shashifromearth/ronin/main/install.sh | sh` (macOS, Linux), or `cargo install --locked --path crates/ronin-cli`, then `ronin setup`.
+
+## Docs
+
+- [README](https://github.com/shashifromearth/ronin/blob/main/README.md): overview, quick start, features, FAQ
+- [Install and setup](https://github.com/shashifromearth/ronin/blob/main/docs/install.md)
+- [Command reference](https://github.com/shashifromearth/ronin/blob/main/docs/commands.md)
+- [Models and coding agents](https://github.com/shashifromearth/ronin/blob/main/docs/coding-agents.md)
+- [Autopilot and Sleep](https://github.com/shashifromearth/ronin/blob/main/docs/autopilot.md)
+- [History and timelines](https://github.com/shashifromearth/ronin/blob/main/docs/history.md)
+- [GitHub triggers](https://github.com/shashifromearth/ronin/blob/main/docs/triggers.md)
+- [MCP server](https://github.com/shashifromearth/ronin/blob/main/docs/mcp.md)
+- [Architecture](https://github.com/shashifromearth/ronin/blob/main/docs/architecture.md)
+- [Safety model](https://github.com/shashifromearth/ronin/blob/main/SAFETY.md)
+
+## Optional
+
+- [Ronin Desktop](https://github.com/shashifromearth/ronin/blob/main/desktop/README.md)
+- [Configuration reference](https://github.com/shashifromearth/ronin/blob/main/config.toml)
+- [Operating contract for every mode](https://github.com/shashifromearth/ronin/blob/main/System.md)

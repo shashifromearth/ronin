@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/shashifromearth/ronin/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Read the docs
+    url: https://github.com/shashifromearth/ronin#documentation
+    about: Install, setup, commands, Autopilot, MCP and the safety model.

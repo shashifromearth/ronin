@@ -326,6 +326,72 @@ async fn keeps_dirty_worktrees_and_resumes_removed_ones() {
     assert_eq!(git(&again.path, &["rev-parse", "HEAD"]), id.0);
 }
 
+/// One task, two modes: the second run's branch takes over a clean worktree (the first branch
+/// and its commits stay), and a worktree holding uncommitted work is never switched.
+#[tokio::test]
+async fn another_mode_on_the_same_task_switches_a_clean_worktree() {
+    const DOCS: &str = "ronin/docs/proj-42-add-login-rate-limit";
+    let fx = Fixture::new("switch");
+    let scm = fx.scm();
+    let wt = prepared(&fx, &scm).await;
+    write(&wt.path, "src/lib.rs", "pub fn limit() -> u32 {\n    5\n}\n");
+    let feat = scm.commit(&wt, &spec()).await.unwrap();
+
+    let docs = scm.prepare_worktree(&fx.repo(), "PROJ-42", DOCS).await.unwrap();
+    assert_eq!(docs.path, wt.path, "same folder");
+    assert_eq!(git(&docs.path, &["rev-parse", "--abbrev-ref", "HEAD"]), DOCS);
+    assert_eq!(
+        git(&docs.path, &["rev-parse", "HEAD"]),
+        git(&fx.seed, &["rev-parse", "HEAD"]),
+        "the new branch starts from main, not from the other mode's work"
+    );
+    assert_eq!(
+        git(&docs.path, &["rev-parse", BRANCH]),
+        feat.0,
+        "the first branch keeps its commit"
+    );
+
+    // Back to the first branch (it exists): picks its work up again.
+    let back = prepared(&fx, &scm).await;
+    assert_eq!(git(&back.path, &["rev-parse", "HEAD"]), feat.0);
+
+    // Uncommitted work, even an untracked file, stays where it is.
+    write(&back.path, "notes.txt", "half done\n");
+    let refused = scm.prepare_worktree(&fx.repo(), "PROJ-42", DOCS).await;
+    assert!(
+        matches!(&refused, Err(RoninError::Config(m)) if m.contains("uncommitted work")),
+        "{refused:?}"
+    );
+    assert_eq!(git(&back.path, &["rev-parse", "--abbrev-ref", "HEAD"]), BRANCH);
+}
+
+/// A user whose global git converts line endings (core.autocrlf=true, common on Windows) must not
+/// get converted files in Ronin's worktrees: ASCII files git takes for text (generated PDFs,
+/// fixtures) would change bytes and fail tests that pass in CI.
+#[tokio::test]
+async fn worktrees_hold_the_committed_bytes_whatever_autocrlf_says() {
+    let fx = Fixture::new("autocrlf");
+    write(
+        &fx.seed,
+        "samples/form.pdf",
+        "%PDF-1.3\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n",
+    );
+    git(&fx.seed, &["add", "--all"]);
+    git(&fx.seed, &["commit", "-m", "test: sample pdf"]);
+    git(&fx.seed, &["push", "origin", "main"]);
+
+    // The checkout's own config says "convert" (as a user's global config would); Ronin's git
+    // runs must override it. Set it, then let Ronin check the worktree out again.
+    let scm = fx.scm();
+    let first = prepared(&fx, &scm).await;
+    git(&first.path, &["config", "core.autocrlf", "true"]);
+    scm.remove_worktree(&first).await.unwrap();
+    let wt = prepared(&fx, &scm).await;
+    let bytes = std::fs::read(wt.path.join("samples/form.pdf")).unwrap();
+    assert!(!bytes.contains(&b'\r'), "no CRLF written into a committed LF file");
+    assert!(scm.diff(&wt).await.unwrap().files.is_empty(), "and no phantom change");
+}
+
 #[tokio::test]
 async fn local_checkouts_work_without_a_remote() {
     let fx = Fixture::new("solo");

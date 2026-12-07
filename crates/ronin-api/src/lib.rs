@@ -20,9 +20,12 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use futures_util::Stream;
 use ronin_core::artifact::Artifact;
 use ronin_core::audit::Actor;
 use ronin_core::budget::{Budget, Usd};
@@ -39,6 +42,8 @@ use ronin_core::{Result, RoninError};
 use ronin_scheduler::{RunRequest, Scheduler, resolve_task};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::convert::Infallible;
+use tokio::sync::broadcast::error::RecvError;
 
 const DASHBOARD_HTML: &str = include_str!("dashboard/index.html");
 const DASHBOARD_JS: &str = include_str!("dashboard/app.js");
@@ -69,6 +74,9 @@ struct Inner {
     config: ApiConfig,
     /// Bound to loopback: reads are open, `Host` must be a loopback name.
     loopback: bool,
+    /// Turns `true` when the server is shutting down: open event streams end, so the graceful
+    /// shutdown is not left waiting on them.
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -80,6 +88,7 @@ impl ApiState {
             scheduler,
             config,
             loopback,
+            closing: tokio::sync::watch::Sender::new(false),
         }))
     }
 
@@ -185,11 +194,16 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/runs/{id}", get(get_run))
         .route("/api/runs/{id}/cancel", post(cancel_run))
         .route("/api/runs/{id}/requeue", post(requeue_run))
+        .route("/api/runs/{id}/plan", post(plan_run))
+        .route("/api/events", get(events))
+        .route("/api/autopilot", get(autopilot_status).post(set_autopilot))
+        .route("/api/sleep", get(sleep_status).post(set_sleep))
         .route("/api/drafts", get(list_drafts))
         .route("/api/drafts/{id}", get(get_draft))
         .route("/api/drafts/{id}/approve", post(approve_draft))
         .route("/api/drafts/{id}/reject", post(reject_draft))
         .route("/api/drafts/{id}/send", post(send_draft))
+        .route("/api/prs/ready", post(mark_pr_ready))
         .route("/api/audit", get(audit))
         .route("/api/audit/verify", get(audit_verify))
         .layer(middleware::from_fn_with_state(state.clone(), guard_host))
@@ -212,8 +226,14 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let bound = listener.local_addr()?;
     tracing::info!(%bound, read_only = config.token.is_none(), "API listening");
-    let app = router(ApiState::new(scheduler, config, loopback));
-    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
+    let state = ApiState::new(scheduler, config, loopback);
+    let app = router(state.clone());
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            shutdown.await;
+            state.0.closing.send_replace(true);
+        })
+        .await?;
     Ok(())
 }
 
@@ -564,6 +584,20 @@ struct CreateRun {
     refresh: bool,
     max_cost_usd: Option<f64>,
     max_llm_calls: Option<u32>,
+    /// Start no earlier than this (RFC 3339). Absent or past: as soon as the lane is free.
+    start_at: Option<DateTime<Utc>>,
+}
+
+/// How far ahead a run may be planned.
+const MAX_PLAN_DAYS: i64 = 90;
+
+fn plan_time(at: Option<DateTime<Utc>>) -> std::result::Result<Option<DateTime<Utc>>, ApiError> {
+    match at {
+        Some(at) if at > Utc::now() + chrono::Duration::days(MAX_PLAN_DAYS) => {
+            Err(bad_request(format!("start_at is more than {MAX_PLAN_DAYS} days away")))
+        }
+        other => Ok(other),
+    }
 }
 
 async fn create_run(
@@ -587,6 +621,7 @@ async fn create_run(
         budget.max_llm_calls = Some(calls);
     }
     let mut request = RunRequest::new(body.mode);
+    request.start_at = plan_time(body.start_at)?;
     request.budget = budget;
     request.dry_run = body.dry_run;
     request.ask = body.ask.filter(|a| !a.trim().is_empty());
@@ -625,6 +660,168 @@ async fn requeue_run(
         .and_then(|b| b.0.reason)
         .unwrap_or_else(|| "requeued from the API".into());
     Ok(Json(state.scheduler().requeue(id, &reason).await.or_api(&state)?))
+}
+
+/// `GET /api/events`: Server-Sent Events, one `change` event per write to the store (its JSON is
+/// [`ronin_core::events::Change`]), so a screen redraws when something happens instead of asking
+/// every few seconds. `lagged` (data: how many were missed) means re-read everything. A comment
+/// every 15 seconds keeps the connection open through idle hours.
+async fn events(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> std::result::Result<Sse<impl Stream<Item = std::result::Result<Event, Infallible>>>, ApiError> {
+    state.authorize(&headers, false)?;
+    let changes = state.scheduler().services().subscribe();
+    let closing = state.0.closing.subscribe();
+    let stream = futures_util::stream::unfold((changes, closing), |(mut changes, mut closing)| async move {
+        if *closing.borrow() {
+            return None;
+        }
+        let event = tokio::select! {
+            got = changes.recv() => match got {
+                Ok(change) => Event::default()
+                    .event("change")
+                    .json_data(&change)
+                    .unwrap_or_else(|_| Event::default().event("lagged").data("0")),
+                Err(RecvError::Lagged(missed)) => Event::default().event("lagged").data(missed.to_string()),
+                Err(RecvError::Closed) => return None,
+            },
+            _ = closing.changed() => return None,
+        };
+        Some((Ok(event), (changes, closing)))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15))))
+}
+
+async fn autopilot_status(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> ApiResult<ronin_scheduler::AutopilotStatus> {
+    state.authorize(&headers, false)?;
+    let scheduler = state.scheduler();
+    Ok(Json(scheduler.autopilot().status(scheduler).await.or_api(&state)?))
+}
+
+/// `POST /api/autopilot`: `on` turns it on (or changes its settings while on) from the current
+/// settings and whatever fields are given; an empty `only_label` or `assignee` clears it.
+#[derive(Debug, Deserialize)]
+struct AutopilotBody {
+    on: bool,
+    by: String,
+    #[serde(default)]
+    stop_current: bool,
+    every_mins: Option<u32>,
+    /// RFC 3339; `null` or absent: until turned off.
+    until: Option<DateTime<Utc>>,
+    max_tasks_per_day: Option<u32>,
+    max_cost_per_day_usd: Option<f64>,
+    max_tries: Option<u32>,
+    only_label: Option<String>,
+    skip_label: Option<String>,
+    assignee: Option<String>,
+    tracker: Option<TrackerKind>,
+    /// `08:00-20:00`; empty or `any`: around the clock; absent: as it was.
+    hours: Option<String>,
+    weekdays_only: Option<bool>,
+}
+
+async fn set_autopilot(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<AutopilotBody>,
+) -> ApiResult<ronin_scheduler::AutopilotStatus> {
+    state.authorize(&headers, true)?;
+    let by = decider(&body.by)?;
+    let scheduler = state.scheduler();
+    let autopilot = scheduler.autopilot();
+    if !body.on {
+        return Ok(Json(
+            autopilot
+                .turn_off(scheduler, &by, body.stop_current)
+                .await
+                .or_api(&state)?,
+        ));
+    }
+    let current = autopilot.status(scheduler).await.or_api(&state)?.settings;
+    let text = |v: Option<String>, old: Option<String>| match v {
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(v.trim().to_string()),
+        None => old,
+    };
+    let settings = ronin_scheduler::AutopilotSettings {
+        every_mins: body.every_mins.unwrap_or(current.every_mins),
+        until: body.until,
+        max_tasks_per_day: body.max_tasks_per_day.unwrap_or(current.max_tasks_per_day),
+        max_cost_per_day_usd: body.max_cost_per_day_usd.unwrap_or(current.max_cost_per_day_usd),
+        max_tries: body.max_tries.unwrap_or(current.max_tries),
+        only_label: text(body.only_label, current.only_label),
+        skip_label: body.skip_label.map_or(current.skip_label, |l| l.trim().to_string()),
+        assignee: text(body.assignee, current.assignee),
+        tracker: body
+            .tracker
+            .or(current.tracker)
+            .or(Some(state.0.config.default_tracker)),
+        hours: match body.hours.as_deref() {
+            Some(text) => ronin_scheduler::WorkHours::parse(text).or_api(&state)?,
+            None => current.hours,
+        },
+        weekdays_only: body.weekdays_only.unwrap_or(current.weekdays_only),
+    };
+    Ok(Json(autopilot.turn_on(scheduler, settings, &by).await.or_api(&state)?))
+}
+
+async fn sleep_status(State(state): State<ApiState>, headers: HeaderMap) -> ApiResult<ronin_scheduler::SleepStatus> {
+    state.authorize(&headers, false)?;
+    Ok(Json(state.scheduler().sleep().status()))
+}
+
+/// `POST /api/sleep`: `asleep: true` puts Ronin to sleep until `until` (RFC 3339; absent: until
+/// woken), letting the run working now finish unless `stop_current`; `asleep: false` wakes it.
+#[derive(Debug, Deserialize)]
+struct SleepBody {
+    asleep: bool,
+    by: String,
+    until: Option<DateTime<Utc>>,
+    #[serde(default)]
+    stop_current: bool,
+}
+
+async fn set_sleep(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<SleepBody>,
+) -> ApiResult<ronin_scheduler::SleepStatus> {
+    state.authorize(&headers, true)?;
+    let by = decider(&body.by)?;
+    let scheduler = state.scheduler();
+    let sleep = scheduler.sleep();
+    let status = if body.asleep {
+        sleep.sleep(scheduler, body.until, &by, body.stop_current).await
+    } else {
+        sleep.wake(scheduler, &by).await
+    };
+    Ok(Json(status.or_api(&state)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct PlanBody {
+    /// `null` or absent: start as soon as the lane is free.
+    start_at: Option<DateTime<Utc>>,
+    /// Who changed it, as recorded in the audit log.
+    by: String,
+}
+
+async fn plan_run(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<PlanBody>,
+) -> ApiResult<Run> {
+    state.authorize(&headers, true)?;
+    let id: RunId = id.parse().or_api(&state)?;
+    let by = decider(&body.by)?;
+    let at = plan_time(body.start_at)?;
+    Ok(Json(state.scheduler().replan(id, at, &by).await.or_api(&state)?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -700,6 +897,29 @@ async fn send_draft(
             .scheduler()
             .services()
             .send_draft(id, Actor::Human { id: by })
+            .await
+            .or_api(&state)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct MarkReadyBody {
+    /// The PR's URL, or `owner/repo#N`.
+    pr: String,
+    /// The human approving it for review, as recorded in the audit log.
+    by: String,
+}
+
+/// A reviewer approves a draft PR Ronin opened: it leaves draft on the code host. Never merges.
+async fn mark_pr_ready(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<MarkReadyBody>,
+) -> ApiResult<ronin_scheduler::MarkReady> {
+    state.authorize(&headers, true)?;
+    let by = decider(&body.by)?;
+    Ok(Json(
+        ronin_scheduler::mark_ready(state.scheduler().services(), &body.pr, &by, "approved over the API")
             .await
             .or_api(&state)?,
     ))

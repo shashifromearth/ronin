@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronin</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#0F6461"></rect><path d="M8 19 L14 8 L20 19 Z" fill="none" stroke="#F7F6F2" stroke-width="2.2" stroke-linejoin="round"></path></svg>
+      <span>Ronin</span>
+    </div>
+    <a class="nav" data-screen="today" href="#today">Today <span id="nav-count" class="count" hidden></span></a>
+    <a class="nav" data-screen="review" href="#review">Reviewer view <span id="nav-review" class="count teal" hidden></span></a>
+    <a class="nav" data-screen="history" href="#history">History</a>
+    <a id="side-auto" class="side-auto" href="#today" hidden>Autopilot on</a>
+    <div class="grow"></div>
+    <a class="nav small" data-screen="settings" href="#settings">Settings</a>
+  </nav>
+  <main id="app" class="main" aria-live="polite">
+    <p class="muted">Starting Ronin…</p>
+  </main>
+</div>
+<script src="core.js"></script>
+<script src="away.js"></script>
+<script src="today.js"></script>
+<script src="task.js"></script>
+<script src="review.js"></script>
+<script src="history.js"></script>
+<script src="settings.js"></script>
+<script src="start.js"></script>
+</body>
+</html>

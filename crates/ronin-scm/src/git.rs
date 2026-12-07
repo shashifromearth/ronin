@@ -77,6 +77,11 @@ impl GitRunner {
                 // `ext::` URLs run arbitrary commands; git refuses them by default, and so do we.
                 ("protocol.ext.allow".into(), Secret::new("never")),
                 ("core.quotepath".into(), Secret::new("false")),
+                // Check out and compare the committed bytes, whatever the user's global
+                // core.autocrlf says: a CRLF conversion corrupts files git takes for text (ASCII
+                // PDFs, fixtures) and fails tests that pass in CI. The repo's own .gitattributes
+                // still applies.
+                ("core.autocrlf".into(), Secret::new("false")),
                 ("advice.detachedHead".into(), Secret::new("false")),
             ],
             redactor: Redactor::new(),

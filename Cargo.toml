@@ -17,12 +17,17 @@ members = [
     "crates/ronin-tui",
     "examples",
 ]
+# The desktop app is its own workspace: Tauri's dependencies stay out of the CLI's build.
+exclude = ["desktop"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
+license = "MIT"
+repository = "https://github.com/shashifromearth/ronin"
+homepage = "https://github.com/shashifromearth/ronin"
 
 [workspace.dependencies]
 ronin-agents = { path = "crates/ronin-agents" }
